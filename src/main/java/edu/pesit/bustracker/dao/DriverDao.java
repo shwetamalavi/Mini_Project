@@ -1,0 +1,188 @@
+package edu.pesit.bustracker.dao;
+
+import edu.pesit.bustracker.model.Driver;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.util.List;
+
+@Repository
+public class DriverDao {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public DriverDao(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    private final RowMapper<Driver> driverRowMapper = (rs, rowNum) -> {
+        Driver d = new Driver();
+        d.setId(rs.getInt("id"));
+        d.setUserId(rs.getInt("user_id"));
+        d.setLicenseNumber(rs.getString("license_number"));
+        d.setPhone(rs.getString("phone"));
+        d.setExperienceYears(rs.getInt("experience_years"));
+        d.setStatus(rs.getString("status"));
+        if (rs.getTimestamp("created_at") != null) {
+            d.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+        }
+        d.setUsername(rs.getString("username"));
+        d.setFullName(rs.getString("full_name"));
+        d.setEmail(rs.getString("email"));
+
+        try {
+            int bId = rs.getInt("assigned_bus_id");
+            if (!rs.wasNull()) d.setAssignedBusId(bId);
+        } catch (Exception ignored) {}
+        try {
+            String bNum = rs.getString("assigned_bus_number");
+            if (bNum != null) d.setAssignedBusNumber(bNum);
+        } catch (Exception ignored) {}
+        try {
+            String bName = rs.getString("assigned_bus_name");
+            if (bName != null) d.setAssignedBusName(bName);
+        } catch (Exception ignored) {}
+        try {
+            int bCap = rs.getInt("assigned_bus_capacity");
+            if (!rs.wasNull()) d.setAssignedBusCapacity(bCap);
+        } catch (Exception ignored) {}
+        try {
+            int rId = rs.getInt("assigned_route_id");
+            if (!rs.wasNull()) d.setAssignedRouteId(rId);
+        } catch (Exception ignored) {}
+        try {
+            String rName = rs.getString("assigned_route_name");
+            if (rName != null) d.setAssignedRouteName(rName);
+        } catch (Exception ignored) {}
+        try {
+            String sp = rs.getString("assigned_starting_point");
+            if (sp != null) d.setAssignedStartingPoint(sp);
+        } catch (Exception ignored) {}
+        try {
+            String dest = rs.getString("assigned_destination");
+            if (dest != null) d.setAssignedDestination(dest);
+        } catch (Exception ignored) {}
+        try {
+            String dep = rs.getString("assigned_departure_time");
+            if (dep != null) d.setAssignedDepartureTime(dep);
+        } catch (Exception ignored) {}
+        try {
+            String arr = rs.getString("assigned_arrival_time");
+            if (arr != null) d.setAssignedArrivalTime(arr);
+        } catch (Exception ignored) {}
+
+        return d;
+    };
+
+    private static final String BASE_DRIVER_QUERY = """
+        SELECT d.id, d.user_id, d.license_number, d.phone, d.experience_years, d.status, d.created_at,
+               d.assigned_bus_id, d.assigned_route_id,
+               u.username, u.full_name, u.email,
+               b.bus_number AS assigned_bus_number,
+               b.bus_name AS assigned_bus_name,
+               b.capacity AS assigned_bus_capacity,
+               r.route_name AS assigned_route_name,
+               r.starting_point AS assigned_starting_point,
+               r.destination AS assigned_destination,
+               r.departure_time AS assigned_departure_time,
+               r.estimated_arrival_time AS assigned_arrival_time
+        FROM drivers d
+        JOIN users u ON d.user_id = u.id
+        LEFT JOIN buses b ON d.assigned_bus_id = b.id
+        LEFT JOIN routes r ON d.assigned_route_id = r.id
+    """;
+
+    public List<Driver> findAllDrivers() {
+        String sql = BASE_DRIVER_QUERY + " ORDER BY u.full_name ASC";
+        return jdbcTemplate.query(sql, driverRowMapper);
+    }
+
+    public Driver findById(Integer id) {
+        String sql = BASE_DRIVER_QUERY + " WHERE d.id = ?";
+        try {
+            return jdbcTemplate.queryForObject(sql, driverRowMapper, id);
+        } catch (EmptyResultDataAccessException e) {
+            return null;
+        }
+    }
+
+    public Driver findByUserId(Integer userId) {
+        String sql = BASE_DRIVER_QUERY + " WHERE d.user_id = ?";
+        try {
+            return jdbcTemplate.queryForObject(sql, driverRowMapper, userId);
+        } catch (EmptyResultDataAccessException e) {
+            return null;
+        }
+    }
+
+    @Transactional
+    public void createDriver(String username, String email, String passwordHash, String fullName,
+                             String licenseNumber, String phone, int experienceYears, String status) {
+        String userSql = "INSERT INTO users (username, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, 'driver')";
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(userSql, Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, username);
+            ps.setString(2, email);
+            ps.setString(3, passwordHash);
+            ps.setString(4, fullName);
+            return ps;
+        }, keyHolder);
+
+        Number userIdKey = keyHolder.getKey();
+        if (userIdKey == null) {
+            throw new RuntimeException("Failed to generate user ID for driver.");
+        }
+        int userId = userIdKey.intValue();
+
+        String driverSql = "INSERT INTO drivers (user_id, license_number, phone, experience_years, status) VALUES (?, ?, ?, ?, ?)";
+        jdbcTemplate.update(driverSql, userId, licenseNumber, phone, experienceYears, status);
+    }
+
+    public void updateDriver(int driverId, String fullName, String email, String licenseNumber, String phone, int experienceYears, String status) {
+        Driver d = findById(driverId);
+        if (d != null) {
+            jdbcTemplate.update("UPDATE users SET full_name = ?, email = ? WHERE id = ?", fullName, email, d.getUserId());
+            jdbcTemplate.update("UPDATE drivers SET license_number = ?, phone = ?, experience_years = ?, status = ? WHERE id = ?",
+                    licenseNumber, phone, experienceYears, status, driverId);
+        }
+    }
+
+    public void toggleDriverStatus(int driverId) {
+        Driver d = findById(driverId);
+        if (d != null) {
+            String newStatus = "inactive".equalsIgnoreCase(d.getStatus()) ? "available" : "inactive";
+            jdbcTemplate.update("UPDATE drivers SET status = ? WHERE id = ?", newStatus, driverId);
+        }
+    }
+
+    public void updateDriverStatus(int driverId, String status) {
+        jdbcTemplate.update("UPDATE drivers SET status = ? WHERE id = ?", status, driverId);
+    }
+
+    public void deleteDriver(int driverId) {
+        // Deleting user cascades to driver
+        Driver d = findById(driverId);
+        if (d != null) {
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", d.getUserId());
+        }
+    }
+
+    public int countTotalDrivers() {
+        Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM drivers", Integer.class);
+        return count != null ? count : 0;
+    }
+
+    public int countAvailableDrivers() {
+        Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM drivers WHERE status = 'available'", Integer.class);
+        return count != null ? count : 0;
+    }
+}

@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRANSITX Admin | Real-Time Bus Tracking &amp; ETA System</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="/css/style.css?v=2">
+
+    <!-- Leaflet CSS for OpenStreetMap Admin Fleet Tracking -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+
+    <style>
+        /* Bulletproof Modal Sizing & Scrolling */
+        .custom-modal {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            background-color: rgba(15, 23, 42, 0.75) !important;
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: flex-start !important;
+            justify-content: center !important;
+            z-index: 99999 !important;
+            padding: 1.5rem 1rem !important;
+            overflow-y: auto !important;
+        }
+        .custom-modal.active {
+            display: flex !important;
+        }
+        .custom-modal .modal-dialog {
+            width: 100% !important;
+            margin: 1rem auto !important;
+        }
+        .custom-modal .modal-content {
+            max-height: calc(100vh - 3.5rem) !important;
+            display: flex !important;
+            flex-direction: column !important;
+            overflow: hidden !important;
+            border-radius: 14px !important;
+            box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.45) !important;
+            background: #ffffff !important;
+            border: 1px solid #cbd5e1 !important;
+        }
+        .custom-modal .modal-header {
+            flex-shrink: 0 !important;
+            background: #0f172a !important;
+            color: #ffffff !important;
+            border-bottom: 1px solid #1e293b !important;
+            padding: 1rem 1.4rem !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+        }
+        .custom-modal .modal-header h4 {
+            color: #ffffff !important;
+            margin: 0 !important;
+            font-size: 1.2rem !important;
+            font-weight: 700 !important;
+        }
+        .custom-modal form {
+            display: flex !important;
+            flex-direction: column !important;
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+        }
+        .custom-modal .modal-body {
+            flex: 1 1 auto !important;
+            overflow-y: auto !important;
+            min-height: 0 !important;
+            padding: 1.25rem 1.4rem !important;
+        }
+        .custom-modal .modal-footer {
+            flex-shrink: 0 !important;
+            background: #f8fafc !important;
+            border-top: 1px solid #e2e8f0 !important;
+            padding: 0.85rem 1.4rem !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: flex-end !important;
+            gap: 0.75rem !important;
+            position: sticky !important;
+            bottom: 0 !important;
+            z-index: 10 !important;
+        }
+        .custom-modal .modal-close-btn {
+            font-size: 1.75rem !important;
+            font-weight: 700 !important;
+            line-height: 1 !important;
+            border: none !important;
+            background: transparent !important;
+            cursor: pointer !important;
+            color: #94a3b8 !important;
+            padding: 0.2rem 0.5rem !important;
+            border-radius: 6px !important;
+            transition: all 0.2s ease !important;
+        }
+        .custom-modal .modal-close-btn:hover {
+            color: #ef4444 !important;
+            background-color: rgba(239, 68, 68, 0.15) !important;
+        }
+
+        /* Modern Navy & White Route Builder Styles */
+        .route-creator-dialog {
+            max-width: 1120px !important;
+            width: 96vw !important;
+        }
+        .bg-navy {
+            background-color: #0f172a !important;
+        }
+        .text-navy {
+            color: #0f172a !important;
+        }
+        .bg-slate-50 {
+            background-color: #f8fafc !important;
+        }
+        .text-slate-300 {
+            color: #cbd5e1 !important;
+        }
+        .text-slate-600 {
+            color: #475569 !important;
+        }
+        .text-slate-700 {
+            color: #334155 !important;
+        }
+        .route-hint-banner {
+            background-color: #eff6ff !important;
+            border: 1px solid #bfdbfe !important;
+        }
+        .route-builder-grid {
+            display: grid !important;
+            grid-template-columns: 1.15fr 1fr !important;
+            gap: 1.25rem !important;
+            align-items: stretch !important;
+        }
+        @media (max-width: 960px) {
+            .route-builder-grid {
+                grid-template-columns: 1fr !important;
+            }
+        }
+        .rounded-pill-input {
+            border-radius: 10px !important;
+            border: 1.5px solid #cbd5e1 !important;
+            padding: 0.55rem 0.85rem !important;
+            font-size: 0.92rem !important;
+            transition: all 0.2s ease !important;
+            background-color: #ffffff !important;
+        }
+        .rounded-pill-input:focus {
+            border-color: #2563eb !important;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18) !important;
+            outline: none !important;
+        }
+        .stop-card-row {
+            background: #ffffff;
+            border: 1.5px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 0.55rem 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        .stop-card-row:hover {
+            border-color: #93c5fd;
+            background: #f8fafc;
+        }
+        .stop-card-row.active-target {
+            border-color: #2563eb !important;
+            background: #eff6ff !important;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25) !important;
+        }
+        .stop-seq-badge {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.85rem;
+            background: #0f172a;
+            color: #ffffff;
+            flex-shrink: 0;
+        }
+        .stop-card-row.is-start .stop-seq-badge {
+            background: #10b981 !important;
+        }
+        .stop-card-row.is-dest .stop-seq-badge {
+            background: #ef4444 !important;
+        }
+        .route-creator-map-frame {
+            border: 2px solid #0f172a !important;
+            border-top: none !important;
+            background-color: #e2e8f0;
+            border-radius: 0 0 10px 10px;
+        }
+
+        /* Maximize Fullscreen Mode for Route Creator */
+        .custom-modal.is-maximized {
+            padding: 0 !important;
+        }
+        .custom-modal.is-maximized .route-creator-dialog {
+            max-width: 100vw !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            margin: 0 !important;
+        }
+        .custom-modal.is-maximized .route-creator-card {
+            max-height: 100vh !important;
+            height: 100vh !important;
+            border-radius: 0 !important;
+            border: none !important;
+        }
+        .custom-modal.is-maximized .modal-body {
+            height: calc(100vh - 120px) !important;
+            max-height: calc(100vh - 120px) !important;
+        }
+        .custom-modal.is-maximized .route-builder-grid {
+            height: calc(100vh - 200px) !important;
+        }
+        .custom-modal.is-maximized .route-form-col {
+            overflow-y: auto !important;
+            padding-right: 0.75rem;
+        }
+        .custom-modal.is-maximized .route-map-col {
+            height: 100% !important;
+        }
+        .custom-modal.is-maximized #routeCreatorMap {
+            height: 100% !important;
+            min-height: 480px !important;
+        }
+        .custom-modal.is-maximized .stops-section-card #simpleStopsList {
+            max-height: 380px !important;
+        }
+    </style>
+</head>
+<body>
+
+    <nav th:replace="~{base :: navbar}"></nav>
+    <div th:replace="~{base :: alerts}"></div>
+
+    <main class="main-content p-0">
+        <div class="admin-layout-wrapper">
+
+            <!-- ==================================================== -->
+            <!-- Admin Desktop Sidebar Navigation -->
+            <!-- ==================================================== -->
+            <aside class="admin-sidebar">
+                <div class="admin-sidebar-header">
+                    <div class="sidebar-badge-icon">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </div>
+                    <div class="sidebar-title-group">
+                        <h3>TRANSITX Admin</h3>
+                        <span>Real-Time Fleet Console</span>
+                    </div>
+                </div>
+
+                <div class="admin-sidebar-nav">
+                    <div class="admin-nav-category">Live Monitoring</div>
+                    <button type="button" class="sidebar-nav-btn active" data-tab="live-map" onclick="switchAdminTab('live-map', this)">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                        <span>Live Bus Map</span>
+                    </button>
+                    <button type="button" class="sidebar-nav-btn" data-tab="history" onclick="switchAdminTab('history', this)">
+                        <i class="fa-solid fa-clock-rotate-left"></i>
+                        <span>Trip History</span>
+                    </button>
+                    <button type="button" class="sidebar-nav-btn" data-tab="reports" onclick="switchAdminTab('reports', this)">
+                        <i class="fa-solid fa-chart-line"></i>
+                        <span>Reports &amp; Analytics</span>
+                    </button>
+
+                    <div class="admin-nav-category">Fleet &amp; Commuters</div>
+                    <button type="button" class="sidebar-nav-btn" data-tab="buses" onclick="switchAdminTab('buses', this)">
+                        <i class="fa-solid fa-bus"></i>
+                        <span>Manage Buses</span>
+                        <span class="nav-badge" th:text="${#lists.size(buses)}">0</span>
+                    </button>
+                    <button type="button" class="sidebar-nav-btn" data-tab="drivers" onclick="switchAdminTab('drivers', this)">
+                        <i class="fa-solid fa-id-card"></i>
+                        <span>Manage Drivers</span>
+                        <span class="nav-badge" th:text="${#lists.size(drivers)}">0</span>
+                    </button>
+                    <button type="button" class="sidebar-nav-btn" data-tab="students" onclick="switchAdminTab('students', this)">
+                        <i class="fa-solid fa-user-graduate"></i>
+                        <span>Manage Students</span>
+                        <span class="nav-badge" th:text="${#lists.size(students)}">0</span>
+                    </button>
+                    <button type="button" class="sidebar-nav-btn" data-tab="routes" onclick="switchAdminTab('routes', this)">
+                        <i class="fa-solid fa-route"></i>
+                        <span>Manage Routes</span>
+                        <span class="nav-badge" th:text="${#lists.size(routes)}">0</span>
+                    </button>
+                </div>
+
+                <div class="admin-sidebar-footer">
+                    <a href="/logout" class="sidebar-nav-btn" style="color: #f87171;">
+                        <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                        <span>Sign Out</span>
+                    </a>
+                </div>
+            </aside>
+
+            <!-- ==================================================== -->
+            <!-- Admin Main Workspace -->
+            <!-- ==================================================== -->
+            <div class="admin-main-viewport">
+
+                <!-- Top Stats KPI Overview Cards -->
+                <div class="stats-overview-grid">
+                    <!-- 1. Total Buses -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-blue"><i class="fa-solid fa-bus"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number" th:text="${stats.total_buses}">0</span>
+                            <span class="stat-label">Total Buses</span>
+                            <span class="stat-badge text-primary">All Registered Fleet</span>
+                        </div>
+                    </div>
+
+                    <!-- 2. Active Buses -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-green"><i class="fa-solid fa-circle-check"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number text-success" th:text="${stats.active_buses}">0</span>
+                            <span class="stat-label">Active Buses</span>
+                            <span class="stat-badge text-success">In Service Fleet</span>
+                        </div>
+                    </div>
+
+                    <!-- 3. Inactive Buses -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-amber"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number text-danger" th:text="${stats.inactive_buses}">0</span>
+                            <span class="stat-label">Inactive Buses</span>
+                            <span class="stat-badge text-muted">Offline / Maintenance</span>
+                        </div>
+                    </div>
+
+                    <!-- 4. Live Active Trips -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-teal"><i class="fa-solid fa-satellite-dish"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number" th:text="${stats.active_trips}">0</span>
+                            <span class="stat-label">Live Active Trips</span>
+                            <span class="stat-badge text-primary pulse-badge">On Road Now</span>
+                        </div>
+                    </div>
+
+                    <!-- 5. Completed Trips -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-green"><i class="fa-solid fa-flag-checkered"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number text-success" th:text="${stats.completed_trips}">0</span>
+                            <span class="stat-label">Completed Trips</span>
+                            <span class="stat-badge text-muted">Successful Journeys</span>
+                        </div>
+                    </div>
+
+                    <!-- 6. Total Drivers -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-purple"><i class="fa-solid fa-id-card"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number" th:text="${stats.total_drivers}">0</span>
+                            <span class="stat-label">Total Drivers</span>
+                            <span class="stat-badge text-info"><span th:text="${stats.available_drivers}">0</span> Available</span>
+                        </div>
+                    </div>
+
+                    <!-- 7. Registered Students -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-blue"><i class="fa-solid fa-user-graduate"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number text-primary" th:text="${stats.total_students}">0</span>
+                            <span class="stat-label">Registered Students</span>
+                            <span class="stat-badge text-muted">Campus Commuters</span>
+                        </div>
+                    </div>
+
+                    <!-- 8. Total Routes -->
+                    <div class="stat-card">
+                        <div class="stat-icon icon-blue"><i class="fa-solid fa-route"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-number" th:text="${stats.total_routes}">0</span>
+                            <span class="stat-label">Total Routes</span>
+                            <span class="stat-badge text-muted">Shivamogga Transit</span>
+                        </div>
+                    </div>
+                </div>
+
+            <!-- ==================================================== -->
+            <!-- TAB 1: LIVE BUS TRACKING MAP & ACTIVE TRIPS -->
+            <!-- ==================================================== -->
+            <section id="tab-live-map" class="admin-tab-content active">
+                <!-- Live Map Card -->
+                <div class="table-card mb-4">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-satellite-dish pulse-icon"></i> Live Fleet Tracking Map</h3>
+                            <p class="text-muted small">Real-time GPS positions of all active college buses on OpenStreetMap</p>
+                        </div>
+                        <div class="map-status-pill">
+                            <span class="status-indicator-dot dot-active"></span>
+                            <span id="adminFleetStatusText">Monitoring Active Buses</span>
+                        </div>
+                    </div>
+                    <div class="map-wrapper" style="border-radius: 0; border: none;">
+                        <div id="adminFleetMap" style="height: 480px; width: 100%;"></div>
+                    </div>
+                </div>
+
+                <!-- Active Trips Table -->
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-tower-broadcast"></i> Current Active Journeys</h3>
+                            <p class="text-muted small">Buses currently broadcasting live telemetry from driver smartphones</p>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Trip ID</th>
+                                    <th>Bus</th>
+                                    <th>Driver</th>
+                                    <th>Assigned Route</th>
+                                    <th>Started At</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="trip : ${active_trips}">
+                                    <td><span class="font-mono font-bold" th:text="'#' + ${trip.id}">#1</span></td>
+                                    <td>
+                                        <strong th:text="${trip.busNumber}">KA-05-PES-101</strong>
+                                        <div class="text-muted small" th:text="${trip.busName}">Fleet Name</div>
+                                    </td>
+                                    <td>
+                                        <div><i class="fa-solid fa-user-tie"></i> <span th:text="${trip.driverName}">Driver</span></div>
+                                        <div class="text-muted small"><i class="fa-solid fa-phone"></i> <span th:text="${trip.driverPhone}">Phone</span></div>
+                                    </td>
+                                    <td>
+                                        <span class="text-primary font-semibold" th:text="${trip.routeName}">Route</span>
+                                        <div class="text-muted small" th:text="${trip.source + ' -> ' + trip.destination}">Source -> Dest</div>
+                                    </td>
+                                    <td><span class="font-mono" th:text="${trip.startTime}">Time</span></td>
+                                    <td><span class="badge badge-success pulse-badge">Active On-Trip</span></td>
+                                    <td>
+                                        <form method="POST" th:action="@{'/admin/trip/end/' + ${trip.id}}" onsubmit="return confirm('Force terminate this trip? Bus will be marked completed.')">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                <i class="fa-solid fa-power-off"></i> Force End
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(active_trips)}">
+                                    <td colspan="7" class="text-center py-4 text-muted">
+                                        <i class="fa-solid fa-ban mb-2" style="font-size: 1.5rem;"></i>
+                                        <div>No active trips currently in transit. Drivers can start journeys from the Driver Console.</div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
+            <!-- TAB 2: MANAGE BUSES -->
+            <!-- ==================================================== -->
+            <section id="tab-buses" class="admin-tab-content">
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-bus"></i> College Bus Fleet Inventory</h3>
+                            <p class="text-muted small">Manage vehicles, seating capacity, and fleet availability status</p>
+                        </div>
+                        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                            <div class="table-search-box">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" class="table-search-input" placeholder="Search buses..." onkeyup="filterTable('tableBuses', this.value)">
+                            </div>
+                            <button class="btn btn-primary btn-sm" onclick="openModal('modalAddBus')">
+                                <i class="fa-solid fa-plus"></i> Add New Bus
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table id="tableBuses" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Bus Number</th>
+                                    <th>Fleet Name</th>
+                                    <th>Capacity</th>
+                                    <th>Status</th>
+                                    <th>Operational State</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="b : ${buses}">
+                                    <td th:text="${b.id}">1</td>
+                                    <td><strong class="font-mono font-bold" th:text="${b.busNumber}">KA-05-PES-101</strong></td>
+                                    <td th:text="${b.busName}">PESIT Express</td>
+                                    <td th:text="${b.capacity + ' seats'}">55 seats</td>
+                                    <td>
+                                        <span th:if="${b.status == 'active'}" class="badge badge-success">Active</span>
+                                        <span th:if="${b.status == 'inactive'}" class="badge badge-secondary">Inactive</span>
+                                        <span th:if="${b.status == 'maintenance'}" class="badge badge-warning">Maintenance</span>
+                                    </td>
+                                    <td>
+                                        <span th:if="${b.activeTripId != null}" class="text-success font-semibold">
+                                            <i class="fa-solid fa-circle-dot"></i> In Transit (Trip #<span th:text="${b.activeTripId}">1</span>)
+                                        </span>
+                                        <span th:if="${b.activeTripId == null}" class="text-muted">Idle / Available</span>
+                                    </td>
+                                    <td>
+                                        <div class="btn-group">
+                                            <button class="btn btn-sm btn-outline-primary"
+                                                    th:data-id="${b.id}"
+                                                    th:data-number="${b.busNumber}"
+                                                    th:data-name="${b.busName}"
+                                                    th:data-capacity="${b.capacity}"
+                                                    th:data-status="${b.status}"
+                                                    onclick="editBusFromBtn(this)"
+                                                    title="Edit Bus Details">
+                                                <i class="fa-regular fa-pen-to-square"></i>
+                                            </button>
+                                            <form method="POST" th:action="@{'/admin/bus/delete/' + ${b.id}}" onsubmit="return confirm('Delete this bus from fleet?')" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Bus">
+                                                    <i class="fa-regular fa-trash-can"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
+            <!-- TAB 3: MANAGE DRIVERS -->
+            <!-- ==================================================== -->
+            <section id="tab-drivers" class="admin-tab-content">
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-id-card"></i> Driver Roster &amp; Profiles</h3>
+                            <p class="text-muted small">Manage driver credentials, contact numbers, and duty states</p>
+                        </div>
+                        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                            <div class="table-search-box">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" class="table-search-input" placeholder="Search drivers..." onkeyup="filterTable('tableDrivers', this.value)">
+                            </div>
+                            <button class="btn btn-primary btn-sm" onclick="openModal('modalAddDriver')">
+                                <i class="fa-solid fa-user-plus"></i> Add New Driver
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table id="tableDrivers" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Driver ID</th>
+                                    <th>Full Name</th>
+                                    <th>Username</th>
+                                    <th>License Number</th>
+                                    <th>Phone</th>
+                                    <th>Experience</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="d : ${drivers}">
+                                    <td th:text="'#' + ${d.id}">#1</td>
+                                    <td><strong><i class="fa-solid fa-user-tie"></i> <span th:text="${d.fullName}">Name</span></strong></td>
+                                    <td><span class="font-mono text-muted" th:text="${d.username}">user</span></td>
+                                    <td><span class="font-mono font-semibold" th:text="${d.licenseNumber}">DL-KA-05</span></td>
+                                    <td th:text="${d.phone}">9876543210</td>
+                                    <td th:text="${d.experienceYears + ' yrs'}">8 yrs</td>
+                                    <td>
+                                        <span th:if="${d.status == 'on_trip'}" class="badge badge-success pulse-badge">On Trip</span>
+                                        <span th:if="${d.status == 'available'}" class="badge badge-primary">Available</span>
+                                        <span th:if="${d.status == 'inactive'}" class="badge badge-secondary">Inactive</span>
+                                    </td>
+                                    <td>
+                                        <div class="btn-group" style="display: flex; gap: 4px; align-items: center;">
+                                            <button class="btn btn-sm btn-outline-primary"
+                                                    th:data-id="${d.id}"
+                                                    th:data-name="${d.fullName}"
+                                                    th:data-email="${d.email}"
+                                                    th:data-username="${d.username}"
+                                                    th:data-license="${d.licenseNumber}"
+                                                    th:data-phone="${d.phone}"
+                                                    th:data-exp="${d.experienceYears}"
+                                                    th:data-status="${d.status}"
+                                                    onclick="editDriverFromBtn(this)"
+                                                    title="Edit Driver Details">
+                                                <i class="fa-regular fa-pen-to-square"></i>
+                                            </button>
+                                            <form method="POST" th:action="@{'/admin/driver/toggle-status/' + ${d.id}}" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm" th:classappend="${d.status == 'inactive' ? 'btn-outline-success' : 'btn-outline-secondary'}"
+                                                        th:title="${d.status == 'inactive' ? 'Activate Driver Account' : 'Deactivate Driver Account'}">
+                                                    <i th:class="${d.status == 'inactive' ? 'fa-solid fa-user-check' : 'fa-solid fa-user-slash'}"></i>
+                                                </button>
+                                            </form>
+                                            <form method="POST" th:action="@{'/admin/driver/delete/' + ${d.id}}" onsubmit="return confirm('Delete driver account?')" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Driver">
+                                                    <i class="fa-regular fa-trash-can"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
+            <!-- TAB 4: MANAGE ROUTES & STOPS -->
+            <!-- ==================================================== -->
+            <section id="tab-routes" class="admin-tab-content">
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-route"></i> Transit Routes &amp; Sequenced Stops</h3>
+                            <p class="text-muted small">Manage geographic routes and sequential bus stop locations</p>
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="openModal('modalAddRoute')">
+                            <i class="fa-solid fa-plus"></i> Add New Route
+                        </button>
+                    </div>
+
+                    <div th:each="r : ${routes}" class="route-expansion-card mb-4" th:id="'route-card-' + ${r.id}">
+                        <div class="route-expansion-header">
+                            <div class="route-main-info">
+                                <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                                    <h4 class="route-title mb-0">
+                                        <i class="fa-solid fa-map-pin text-primary"></i>
+                                        <span th:text="${r.routeName}">Route Name</span>
+                                    </h4>
+                                    <span class="badge" 
+                                          th:classappend="${r.status == 'active' ? 'bg-success' : 'bg-secondary'}"
+                                          th:text="${#strings.toUpperCase(r.status != null ? r.status : 'active')}">ACTIVE</span>
+                                    <span class="badge bg-light text-dark border" title="Route Category" th:text="${#strings.toUpperCase(r.category != null ? r.category : 'college')}">COLLEGE</span>
+                                </div>
+                                <div class="route-path-summary flex-wrap gap-2">
+                                    <span><strong>Start:</strong> <span th:text="${r.startingPoint != null ? r.startingPoint : r.source}">Source</span></span>
+                                    <i class="fa-solid fa-arrow-right-long text-muted"></i>
+                                    <span><strong>Destination:</strong> <span th:text="${r.destination}">Dest</span></span>
+                                    <span class="badge badge-outline ml-1" th:text="${(r.totalDistanceKm != null ? r.totalDistanceKm : '0.0') + ' km'}">14.5 km</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 mt-2 flex-wrap small">
+                                    <span class="badge bg-light text-dark border px-2 py-1" title="Scheduled Timings">
+                                        <i class="fa-regular fa-clock text-primary me-1"></i>
+                                        <span th:text="${r.departureTime != null ? r.departureTime : '08:00 AM'}">08:00 AM</span>
+                                        ➔
+                                        <span th:text="${r.estimatedArrivalTime != null ? r.estimatedArrivalTime : '09:00 AM'}">09:00 AM</span>
+                                    </span>
+                                    <span class="badge px-2 py-1"
+                                          th:classappend="${r.assignedBusNumber != null ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-muted border'}"
+                                          title="Assigned Bus">
+                                        <i class="fa-solid fa-bus me-1"></i>
+                                        <span th:text="${r.assignedBusNumber != null ? r.assignedBusNumber + ' (' + r.assignedBusName + ')' : 'No Bus Assigned'}">KA-14-PES-101</span>
+                                    </span>
+                                    <span class="badge px-2 py-1"
+                                          th:classappend="${r.assignedDriverName != null ? 'bg-info-subtle text-info border border-info-subtle' : 'bg-light text-muted border'}"
+                                          title="Assigned Driver">
+                                        <i class="fa-solid fa-user-tie me-1"></i>
+                                        <span th:text="${r.assignedDriverName != null ? r.assignedDriverName + (r.assignedDriverPhone != null ? ' (' + r.assignedDriverPhone + ')' : '') : 'No Driver Assigned'}">Ramesh Kumar</span>
+                                    </span>
+                                    <span class="badge bg-light text-dark border px-2 py-1" title="Stops Count">
+                                        <i class="fa-solid fa-signs-post text-secondary me-1"></i>
+                                        <span th:text="${#lists.size(r.stops)}">0</span> Stops
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="route-header-actions d-flex align-items-center gap-2 flex-wrap">
+                                <form method="POST" th:action="@{'/admin/route/toggle-status/' + ${r.id}}" style="display:inline;">
+                                    <button type="submit" class="btn btn-sm" 
+                                            th:classappend="${r.status == 'active' ? 'btn-outline-warning' : 'btn-outline-success'}"
+                                            th:title="${r.status == 'active' ? 'Deactivate Route' : 'Activate Route'}">
+                                        <i class="fa-solid" th:classappend="${r.status == 'active' ? 'fa-pause' : 'fa-play'}"></i>
+                                        <span th:text="${r.status == 'active' ? 'Deactivate' : 'Activate'}">Toggle</span>
+                                    </button>
+                                </form>
+                                <button class="btn btn-sm btn-outline-primary"
+                                        th:data-id="${r.id}"
+                                        th:data-name="${r.routeName}"
+                                        th:data-start="${r.startingPoint != null ? r.startingPoint : r.source}"
+                                        th:data-source="${r.source}"
+                                        th:data-destination="${r.destination}"
+                                        th:data-departure="${r.departureTime}"
+                                        th:data-arrival="${r.estimatedArrivalTime}"
+                                        th:data-status="${r.status}"
+                                        th:data-bus-id="${r.assignedBusId}"
+                                        th:data-driver-id="${r.assignedDriverId}"
+                                        th:data-distance="${r.totalDistanceKm}"
+                                        th:data-description="${r.description}"
+                                        onclick="editRouteFromBtn(this)"
+                                        title="Edit Route Details">
+                                    <i class="fa-regular fa-pen-to-square"></i> Edit
+                                </button>
+                                <button class="btn btn-sm btn-outline-success"
+                                        th:data-route-id="${r.id}"
+                                        th:data-route-name="${r.routeName}"
+                                        onclick="openAddStopFromBtn(this)"
+                                        title="Add Bus Stop">
+                                    <i class="fa-solid fa-plus"></i> Add Stop
+                                </button>
+                                <form method="POST" th:action="@{'/admin/route/delete/' + ${r.id}}" onsubmit="return confirm('Delete this route, stop assignments, and all sequenced stops?')" style="display:inline;">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Route">
+                                        <i class="fa-regular fa-trash-can"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <div class="route-stops-container">
+                            <table th:if="${not #lists.isEmpty(r.stops)}" class="mini-stops-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 70px;">Sequence</th>
+                                        <th>Stop Name</th>
+                                        <th>Latitude</th>
+                                        <th>Longitude</th>
+                                        <th style="width: 100px;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr th:each="s : ${r.stops}">
+                                        <td><span class="stop-order-chip" th:text="${s.stopOrder}">1</span></td>
+                                        <td><strong><i class="fa-solid fa-location-dot text-primary"></i> <span th:text="${s.stopName}">Stop</span></strong></td>
+                                        <td class="font-mono text-muted" th:text="${s.latitude}">13.2225083</td>
+                                        <td class="font-mono text-muted" th:text="${s.longitude}">76.5092400</td>
+                                        <td>
+                                            <div class="btn-group" style="display: flex; gap: 4px; align-items: center;">
+                                                <button class="btn btn-xs btn-outline-primary"
+                                                        th:data-id="${s.id}"
+                                                        th:data-name="${s.stopName}"
+                                                        th:data-lat="${s.latitude}"
+                                                        th:data-lon="${s.longitude}"
+                                                        th:data-order="${s.stopOrder}"
+                                                        onclick="editStopFromBtn(this)"
+                                                        title="Edit Stop Details">
+                                                    <i class="fa-regular fa-pen-to-square"></i>
+                                                </button>
+                                                <form method="POST" th:action="@{'/admin/stop/delete/' + ${s.id}}" onsubmit="return confirm('Delete stop?')" style="display:inline;">
+                                                    <button type="submit" class="btn btn-xs btn-outline-danger" title="Delete Stop">
+                                                        <i class="fa-solid fa-xmark"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <div th:if="${#lists.isEmpty(r.stops)}" class="p-3 text-muted small d-flex align-items-center justify-content-between">
+                                <span><i class="fa-solid fa-circle-info text-secondary me-1"></i> No stops defined for this route yet. Click "Add Stop" to add sequenced stops.</span>
+                                <button class="btn btn-xs btn-outline-success" th:data-route-id="${r.id}" th:data-route-name="${r.routeName}" onclick="openAddStopFromBtn(this)">
+                                    <i class="fa-solid fa-plus"></i> Add First Stop
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
+            <!-- TAB 5: TRIP HISTORY -->
+            <!-- ==================================================== -->
+            <section id="tab-history" class="admin-tab-content">
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-clock-rotate-left"></i> Comprehensive Trip History</h3>
+                            <p class="text-muted small">Historical log of all college bus journeys with driver, timing, and status</p>
+                        </div>
+                        <div class="table-search-box">
+                            <i class="fa-solid fa-magnifying-glass"></i>
+                            <input type="text" class="table-search-input" placeholder="Search trip history..." onkeyup="filterTable('tableHistory', this.value)">
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table id="tableHistory" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Trip ID</th>
+                                    <th>Bus Number</th>
+                                    <th>Driver Name</th>
+                                    <th>Route</th>
+                                    <th>Start Time</th>
+                                    <th>End Time</th>
+                                    <th>Shift / Remarks</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="th : ${trip_history}">
+                                    <td><span class="font-mono font-bold" th:text="'#' + ${th.id}">#1</span></td>
+                                    <td>
+                                        <strong th:text="${th.busNumber}">KA-05-PES-101</strong>
+                                        <div class="text-muted small" th:text="${th.busName}">Fleet Name</div>
+                                    </td>
+                                    <td>
+                                        <div><i class="fa-solid fa-user-tie"></i> <span th:text="${th.driverName}">Driver</span></div>
+                                        <div class="text-muted small"><i class="fa-solid fa-phone"></i> <span th:text="${th.driverPhone}">Phone</span></div>
+                                    </td>
+                                    <td>
+                                        <span class="text-primary font-semibold" th:text="${th.routeName}">Route</span>
+                                        <div class="text-muted small" th:text="${th.source + ' -> ' + th.destination}">Src -> Dst</div>
+                                    </td>
+                                    <td><span class="font-mono small" th:text="${th.startTime}">Start Time</span></td>
+                                    <td>
+                                        <span th:if="${th.endTime != null}" class="font-mono small" th:text="${th.endTime}">End Time</span>
+                                        <span th:if="${th.endTime == null}" class="text-success font-semibold">In Progress</span>
+                                    </td>
+                                    <td><span class="text-muted small" th:text="${th.notes ?: '--'}">--</span></td>
+                                    <td>
+                                        <span th:if="${th.status == 'completed'}" class="badge badge-secondary">Completed</span>
+                                        <span th:if="${th.status == 'active'}" class="badge badge-success pulse-badge">Active</span>
+                                        <span th:if="${th.status == 'cancelled'}" class="badge badge-danger">Cancelled</span>
+                                    </td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(trip_history)}">
+                                    <td colspan="8" class="text-center py-4 text-muted">
+                                        No trip history recorded yet.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
+            <!-- TAB 6: STUDENTS ROSTER -->
+            <!-- ==================================================== -->
+            <section id="tab-students" class="admin-tab-content">
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-user-graduate"></i> Registered Students Roster</h3>
+                            <p class="text-muted small">Manage student accounts, registration details, and access status</p>
+                        </div>
+                        <div class="table-search-box">
+                            <i class="fa-solid fa-magnifying-glass"></i>
+                            <input type="text" class="table-search-input" placeholder="Search students..." onkeyup="filterTable('tableStudents', this.value)">
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table id="tableStudents" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Full Name</th>
+                                    <th>USN / Roll Number</th>
+                                    <th>Department</th>
+                                    <th>Email</th>
+                                    <th>Phone</th>
+                                    <th>Account Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="s : ${students}">
+                                    <td th:text="'#' + ${s.id}">#1</td>
+                                    <td><strong><i class="fa-solid fa-user"></i> <span th:text="${s.fullName}">Name</span></strong></td>
+                                    <td><span class="font-mono text-primary font-semibold" th:text="${s.rollNumber}">PES1UG</span></td>
+                                    <td th:text="${s.department}">Computer Science</td>
+                                    <td th:text="${s.email}">email@pesit.edu</td>
+                                    <td th:text="${s.phone != null ? s.phone : '--'}">Phone</td>
+                                    <td>
+                                        <span th:if="${s.isActive}" class="badge badge-success">Active</span>
+                                        <span th:unless="${s.isActive}" class="badge badge-secondary">Inactive</span>
+                                    </td>
+                                    <td>
+                                        <div class="btn-group" style="display: flex; gap: 4px; align-items: center;">
+                                            <button class="btn btn-sm btn-outline-primary"
+                                                    th:data-id="${s.id}"
+                                                    th:data-name="${s.fullName}"
+                                                    th:data-email="${s.email}"
+                                                    th:data-roll="${s.rollNumber}"
+                                                    th:data-dept="${s.department}"
+                                                    th:data-phone="${s.phone}"
+                                                    onclick="editStudentFromBtn(this)"
+                                                    title="Edit Student Info">
+                                                <i class="fa-regular fa-pen-to-square"></i>
+                                            </button>
+                                            <form method="POST" th:action="@{'/admin/student/toggle-status/' + ${s.id}}" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm" th:classappend="${s.isActive ? 'btn-outline-secondary' : 'btn-outline-success'}"
+                                                        th:title="${s.isActive ? 'Deactivate Student Account' : 'Activate Student Account'}">
+                                                    <i th:class="${s.isActive ? 'fa-solid fa-user-slash' : 'fa-solid fa-user-check'}"></i>
+                                                </button>
+                                            </form>
+                                            <form method="POST" th:action="@{'/admin/student/delete/' + ${s.id}}" onsubmit="return confirm('Delete this student account?')" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Student">
+                                                    <i class="fa-regular fa-trash-can"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(students)}">
+                                    <td colspan="8" class="text-center py-4 text-muted">No registered students found.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
+            <!-- TAB 7: ANALYTICS & REPORTS -->
+            <!-- ==================================================== -->
+            <section id="tab-reports" class="admin-tab-content">
+                <div class="table-card mb-4">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-chart-line"></i> Transit Analytics &amp; Reports</h3>
+                            <p class="text-muted small">Daily operational logs, vehicle telemetrics, driver shift records, and CSV report export</p>
+                        </div>
+                        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                            <div class="table-search-box">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" class="table-search-input" placeholder="Search reports..." onkeyup="filterTable('tableReports', this.value)">
+                            </div>
+                            <a href="/admin/reports/export-csv" class="btn btn-primary btn-sm">
+                                <i class="fa-solid fa-file-arrow-down"></i> Export All Trips (CSV)
+                            </a>
+                        </div>
+                    </div>
+                    
+                    <div class="stats-overview-grid" style="padding: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+                        <div class="stat-card" style="margin: 0;">
+                            <div class="stat-icon icon-blue"><i class="fa-solid fa-route"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-number" th:text="${stats.total_trips}">0</span>
+                                <span class="stat-label">Total Logged Trips</span>
+                            </div>
+                        </div>
+                        <div class="stat-card" style="margin: 0;">
+                            <div class="stat-icon icon-green"><i class="fa-solid fa-circle-check"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-number text-success" th:text="${stats.completed_trips}">0</span>
+                                <span class="stat-label">Completed Trips</span>
+                            </div>
+                        </div>
+                        <div class="stat-card" style="margin: 0;">
+                            <div class="stat-icon icon-teal"><i class="fa-solid fa-satellite-dish"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-number text-primary" th:text="${stats.active_trips}">0</span>
+                                <span class="stat-label">Live Active Trips</span>
+                            </div>
+                        </div>
+                        <div class="stat-card" style="margin: 0;">
+                            <div class="stat-icon icon-purple"><i class="fa-solid fa-bus"></i></div>
+                            <div class="stat-info">
+                                <span class="stat-number text-primary" th:text="${stats.active_buses}">0</span>
+                                <span class="stat-label">Buses In Service</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Trip ID</th>
+                                    <th>Bus</th>
+                                    <th>Driver</th>
+                                    <th>Route</th>
+                                    <th>Start Time</th>
+                                    <th>End Time</th>
+                                    <th>Shift Notes</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="t : ${all_trips}">
+                                    <td><span class="font-mono font-bold" th:text="'#' + ${t.id}">#1</span></td>
+                                    <td>
+                                        <strong th:text="${t.busNumber}">KA-05-PES-101</strong>
+                                        <div class="text-muted small" th:text="${t.busName}">Name</div>
+                                    </td>
+                                    <td>
+                                        <div><i class="fa-solid fa-user-tie"></i> <span th:text="${t.driverName}">Driver</span></div>
+                                        <div class="text-muted small" th:text="${t.driverPhone}">Phone</div>
+                                    </td>
+                                    <td>
+                                        <span class="text-primary font-semibold" th:text="${t.routeName}">Route</span>
+                                        <div class="text-muted small" th:text="${t.source + ' -> ' + t.destination}">Src -> Dst</div>
+                                    </td>
+                                    <td><span class="font-mono small" th:text="${t.startTime}">Start</span></td>
+                                    <td>
+                                        <span th:if="${t.endTime != null}" class="font-mono small" th:text="${t.endTime}">End</span>
+                                        <span th:if="${t.endTime == null}" class="badge badge-success pulse-badge">In Transit</span>
+                                    </td>
+                                    <td><span class="text-muted small" th:text="${t.notes ?: '--'}">--</span></td>
+                                    <td>
+                                        <span th:if="${t.status == 'completed'}" class="badge badge-secondary">Completed</span>
+                                        <span th:if="${t.status == 'active'}" class="badge badge-success pulse-badge">Active</span>
+                                        <span th:if="${t.status == 'cancelled'}" class="badge badge-danger">Cancelled</span>
+                                    </td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(all_trips)}">
+                                    <td colspan="8" class="text-center py-4 text-muted">No trip records found.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            </div> <!-- /.admin-main-viewport -->
+        </div> <!-- /.admin-layout-wrapper -->
+    </main>
+
+    <!-- ============================================================ -->
+    <!-- MODALS -->
+    <!-- ============================================================ -->
+
+    <!-- Modal: Add Bus -->
+    <div id="modalAddBus" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-bus"></i> Add College Bus</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalAddBus')">&times;</button>
+                </div>
+                <form method="POST" action="/admin/bus/add">
+                    <div class="modal-body">
+                        <div class="form-group mb-3">
+                            <label>Bus Number (Plate) *</label>
+                            <input type="text" name="bus_number" class="form-control" placeholder="e.g. KA-14-PES-105" required>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Bus Name *</label>
+                            <input type="text" name="bus_name" class="form-control" placeholder="e.g. PESITM Sagar Express 05" required>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Capacity (Seats)</label>
+                                <input type="number" name="capacity" class="form-control" value="50" min="10" max="100">
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Fleet Status</label>
+                                <select name="status" class="form-control">
+                                    <option value="active">Active</option>
+                                    <option value="inactive">Inactive</option>
+                                    <option value="maintenance">Maintenance</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalAddBus')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Save Bus</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Edit Bus -->
+    <div id="modalEditBus" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-pen-to-square"></i> Edit Bus Details</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalEditBus')">&times;</button>
+                </div>
+                <form id="editBusForm" method="POST" action="">
+                    <div class="modal-body">
+                        <div class="form-group mb-3">
+                            <label>Bus Number *</label>
+                            <input type="text" id="editBusNumber" name="bus_number" class="form-control" required>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Bus Name *</label>
+                            <input type="text" id="editBusName" name="bus_name" class="form-control" required>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Capacity</label>
+                                <input type="number" id="editBusCapacity" name="capacity" class="form-control" min="10" max="100">
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Status</label>
+                                <select id="editBusStatus" name="status" class="form-control">
+                                    <option value="active">Active</option>
+                                    <option value="inactive">Inactive</option>
+                                    <option value="maintenance">Maintenance</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditBus')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Update Bus</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Add Driver -->
+    <div id="modalAddDriver" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-user-plus"></i> Register New Driver</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalAddDriver')">&times;</button>
+                </div>
+                <form method="POST" action="/admin/driver/add">
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Username *</label>
+                                <input type="text" name="username" class="form-control" placeholder="driver4" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Full Name *</label>
+                                <input type="text" name="full_name" class="form-control" placeholder="e.g. Anand Gowda" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Email *</label>
+                                <input type="email" name="email" class="form-control" placeholder="anand@pesit.edu" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Initial Password</label>
+                                <input type="text" name="password" class="form-control" value="driver123" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>License Number *</label>
+                                <input type="text" name="license_number" class="form-control" placeholder="DL-KA-05-2022-7711" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Phone Number *</label>
+                                <input type="tel" name="phone" class="form-control" placeholder="9876543299" required>
+                            </div>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Experience (Years)</label>
+                            <input type="number" name="experience_years" class="form-control" value="5" min="0" max="40">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalAddDriver')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Register Driver</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Add Route (Simplified Modern White & Navy-Blue) -->
+    <div id="modalAddRoute" class="custom-modal">
+        <div class="modal-dialog route-creator-dialog">
+            <div class="modal-content route-creator-card">
+                <div class="modal-header bg-navy text-white d-flex align-items-center justify-content-between px-4 py-3">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="rounded-circle bg-white text-navy d-flex align-items-center justify-content-center" style="width: 42px; height: 42px; font-size: 1.25rem;">
+                            <i class="fa-solid fa-route text-primary"></i>
+                        </div>
+                        <div>
+                            <h4 class="mb-0 text-white fw-bold">Create New College Bus Route</h4>
+                            <p class="mb-0 text-slate-300 small">Simple 1-step setup: fill route details, set stops, and preview the live path on the map</p>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-success rounded-pill px-3 py-1 fw-bold shadow-sm d-flex align-items-center gap-1" onclick="submitSimplifiedRouteForm()" title="Save and Create Route">
+                            <i class="fa-solid fa-check"></i>
+                            <span>Save Route</span>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 d-flex align-items-center gap-1 shadow-sm" id="btnToggleMaximizeRouteModal" onclick="toggleMaximizeRouteModal()" title="Maximize / Restore window size">
+                            <i class="fa-solid fa-expand" id="iconMaximizeRouteModal"></i>
+                            <span id="textMaximizeRouteModal" class="small fw-semibold">Maximize</span>
+                        </button>
+                        <button type="button" class="modal-close-btn text-white" onclick="closeModal('modalAddRoute')">&times;</button>
+                    </div>
+                </div>
+                
+                <form id="simplifiedRouteForm" method="POST" action="/admin/route/add">
+                    <div class="modal-body p-4" style="overflow-y: auto;">
+                        
+                        <!-- Top Alert / Instructions -->
+                        <div class="route-hint-banner mb-3 p-3 rounded-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="fa-solid fa-circle-info text-primary fs-5"></i>
+                                <span class="small text-slate-700">Enter the route name, start &amp; destination. Click on the map to position stop pins; coordinates and travel order are saved automatically.</span>
+                            </div>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1">📍 Interactive Map Stop Picker</span>
+                        </div>
+
+                        <!-- Main Split Layout -->
+                        <div class="route-builder-grid">
+                            
+                            <!-- Left Column: Primary Fields & Stops List -->
+                            <div class="route-form-col">
+                                
+                                <!-- Field 1: Route Name -->
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold text-navy small mb-1">
+                                        <i class="fa-solid fa-signature text-primary me-1"></i> Route Name *
+                                    </label>
+                                    <input type="text" name="route_name" id="simpleRouteName" class="form-control rounded-pill-input" placeholder="e.g. Route 07 - Bhadravathi Express" required>
+                                </div>
+
+                                <!-- Field 2 & 3: Starting Point & Destination -->
+                                <div class="row g-2 mb-3">
+                                    <div class="col-sm-6">
+                                        <label class="form-label fw-bold text-navy small mb-1">
+                                            <i class="fa-solid fa-circle-dot text-success me-1"></i> Starting Point *
+                                        </label>
+                                        <input type="text" name="starting_point" id="simpleRouteStart" class="form-control rounded-pill-input" placeholder="e.g. Bhadravathi Bus Stand" required oninput="onRouteEndpointsChange()">
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label fw-bold text-navy small mb-1">
+                                            <i class="fa-solid fa-flag-checkered text-danger me-1"></i> Destination *
+                                        </label>
+                                        <input type="text" name="destination" id="simpleRouteDest" class="form-control rounded-pill-input" value="PESITM Campus" required oninput="onRouteEndpointsChange()">
+                                    </div>
+                                </div>
+
+                                <!-- Field 4 & 5: Assign Bus & Assign Driver -->
+                                <div class="row g-2 mb-3">
+                                    <div class="col-sm-6">
+                                        <label class="form-label fw-bold text-navy small mb-1">
+                                            <i class="fa-solid fa-bus text-primary me-1"></i> Assign Bus Fleet
+                                        </label>
+                                        <select name="assigned_bus_id" id="simpleRouteBus" class="form-select rounded-pill-input">
+                                            <option value="">-- Select Bus (Optional) --</option>
+                                            <option th:each="b : ${buses}" th:value="${b.id}" th:text="${b.busNumber + ' (' + b.busName + ')'}">KA-14-PES-101</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label fw-bold text-navy small mb-1">
+                                            <i class="fa-solid fa-user-tie text-primary me-1"></i> Assign Driver
+                                        </label>
+                                        <select name="assigned_driver_id" id="simpleRouteDriver" class="form-select rounded-pill-input">
+                                            <option value="">-- Select Driver (Optional) --</option>
+                                            <option th:each="d : ${drivers}" th:value="${d.id}" th:text="${d.fullName + ' (' + d.phone + ')'}">Ramesh Kumar</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- Field 6: Bus Stops (In Numbered Travel Order) -->
+                                <div class="stops-section-card p-3 rounded-3 bg-white border mb-3">
+                                    <div class="d-flex align-items-center justify-content-between mb-2">
+                                        <div>
+                                            <h6 class="fw-bold text-navy mb-0">
+                                                <i class="fa-solid fa-signs-post text-primary me-1"></i> Bus Stops in Travel Order
+                                            </h6>
+                                            <span class="text-muted small">Sequential order 1 to N along the route</span>
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm" onclick="addSimplifiedStop()">
+                                            <i class="fa-solid fa-plus me-1"></i> Add Stop
+                                        </button>
+                                    </div>
+
+                                    <!-- Stops List -->
+                                    <div id="simpleStopsList" class="d-flex flex-column gap-2 mt-2" style="max-height: 250px; overflow-y: auto; padding-right: 4px;">
+                                        <!-- Dynamically rendered stop rows -->
+                                    </div>
+                                </div>
+
+                                <!-- Field 7: Optional Schedule & Route Details (Accordion) -->
+                                <details class="schedule-accordion p-3 rounded-3 border bg-slate-50">
+                                    <summary class="fw-semibold text-navy small" style="cursor: pointer;">
+                                        <i class="fa-regular fa-clock text-primary me-1"></i> Schedule &amp; Additional Details (Optional) ▾
+                                    </summary>
+                                    <div class="pt-3">
+                                        <div class="row g-2 mb-2">
+                                            <div class="col-6">
+                                                <label class="small fw-semibold text-muted">Departure Time</label>
+                                                <input type="text" name="departure_time" id="simpleRouteDeparture" class="form-control form-control-sm rounded-pill" value="08:00 AM" placeholder="08:00 AM">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="small fw-semibold text-muted">Estimated Arrival Time</label>
+                                                <input type="text" name="estimated_arrival_time" id="simpleRouteArrival" class="form-control form-control-sm rounded-pill" value="09:00 AM" placeholder="09:00 AM">
+                                            </div>
+                                        </div>
+                                        <div class="row g-2 mb-2">
+                                            <div class="col-6">
+                                                <label class="small fw-semibold text-muted">Total Distance (km)</label>
+                                                <input type="number" step="0.1" name="total_distance_km" id="simpleRouteDistance" class="form-control form-control-sm rounded-pill" placeholder="Auto-calculated">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="small fw-semibold text-muted">Route Status</label>
+                                                <select name="status" class="form-select form-select-sm rounded-pill">
+                                                    <option value="active" selected>Active</option>
+                                                    <option value="inactive">Inactive</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label class="small fw-semibold text-muted">Description / Landmarks</label>
+                                            <textarea name="description" class="form-control form-control-sm rounded-3" rows="2" placeholder="Via main highway, town bypass, circle junctions..."></textarea>
+                                        </div>
+                                    </div>
+                                </details>
+
+                                <!-- Primary Submit Action inside Form Column -->
+                                <div class="mt-4 pt-2">
+                                    <button type="button" class="btn btn-primary btn-lg w-100 rounded-pill shadow-sm fw-bold d-flex align-items-center justify-content-center gap-2" onclick="submitSimplifiedRouteForm()" style="background-color: #2563eb !important; border: none; padding: 0.75rem 1.5rem; font-size: 1.05rem;">
+                                        <i class="fa-solid fa-circle-check fs-5"></i>
+                                        <span>Create Route &amp; Save Stops</span>
+                                    </button>
+                                </div>
+
+                            </div>
+
+                            <!-- Right Column: Interactive Map & Route Preview -->
+                            <div class="route-map-col d-flex flex-column">
+                                <div class="map-header-card d-flex align-items-center justify-content-between p-2 px-3 bg-navy text-white rounded-top-3">
+                                    <span class="small fw-bold">
+                                        <i class="fa-solid fa-map-location-dot text-primary-light me-1"></i> Interactive Map &amp; Route Preview
+                                    </span>
+                                    <span id="routePreviewBadge" class="badge bg-primary text-white font-monospace">3 Stops · ~14.2 km</span>
+                                </div>
+                                <div id="routeCreatorMap" class="route-creator-map-frame" style="flex: 1; min-height: 420px; width: 100%;"></div>
+                                <div class="map-target-status-bar p-2 bg-light border border-top-0 rounded-bottom-3 d-flex align-items-center justify-content-between small">
+                                    <div>
+                                        <i class="fa-solid fa-location-crosshairs text-primary me-1"></i>
+                                        <span>Click map to place: <strong id="activeStopTargetLabel" class="text-primary">Stop 1 (Start)</strong></span>
+                                    </div>
+                                    <span class="text-muted">Drag pins to adjust position</span>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <!-- Validation Error Display -->
+                        <div id="routeCreateErrorAlert" class="alert alert-danger mt-3 mb-0 py-2 px-3 small d-none" role="alert">
+                            <i class="fa-solid fa-triangle-exclamation me-1"></i>
+                            <span id="routeCreateErrorMessage">Please fill in all required fields.</span>
+                        </div>
+
+                    </div>
+
+                    <!-- Sticky Modal Footer -->
+                    <div class="modal-footer bg-white border-top p-3 px-4 d-flex justify-content-between align-items-center" style="position: sticky; bottom: 0; z-index: 100; box-shadow: 0 -4px 10px rgba(0, 0, 0, 0.05);">
+                        <button type="button" class="btn btn-outline-secondary rounded-pill px-4" onclick="closeModal('modalAddRoute')">
+                            Cancel
+                        </button>
+                        <button type="button" class="btn btn-primary rounded-pill px-5 py-2 shadow fw-bold d-flex align-items-center gap-2" onclick="submitSimplifiedRouteForm()" style="background-color: #2563eb !important; font-size: 1rem;">
+                            <i class="fa-solid fa-check fs-6"></i>
+                            <span>Create Route &amp; Save Stops</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Add Stop -->
+    <div id="modalAddStop" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-location-pin"></i> Add Stop to <span id="addStopRouteName">Route</span></h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalAddStop')">&times;</button>
+                </div>
+                <form method="POST" action="/admin/stop/add">
+                    <input type="hidden" id="addStopRouteId" name="route_id" value="">
+                    <div class="modal-body">
+                        <div class="form-group mb-3">
+                            <label>Stop Name *</label>
+                            <input type="text" name="stop_name" class="form-control" placeholder="e.g. Alkola Circle" required>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Latitude *</label>
+                                <input type="number" step="0.00000001" name="latitude" class="form-control" placeholder="13.9474" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Longitude *</label>
+                                <input type="number" step="0.00000001" name="longitude" class="form-control" placeholder="75.5433" required>
+                            </div>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Stop Order (Sequence along route)</label>
+                            <input type="number" name="stop_order" class="form-control" placeholder="Leave empty for auto-append">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalAddStop')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Add Stop</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Edit Driver -->
+    <div id="modalEditDriver" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-user-pen"></i> Edit Driver Profile</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalEditDriver')">&times;</button>
+                </div>
+                <form id="editDriverForm" method="POST" action="">
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Full Name *</label>
+                                <input type="text" id="editDriverFullName" name="full_name" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Email *</label>
+                                <input type="email" id="editDriverEmail" name="email" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>License Number *</label>
+                                <input type="text" id="editDriverLicense" name="license_number" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Phone Number *</label>
+                                <input type="tel" id="editDriverPhone" name="phone" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Experience (Years)</label>
+                                <input type="number" id="editDriverExp" name="experience_years" class="form-control" min="0" max="40">
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Duty Status</label>
+                                <select id="editDriverStatus" name="status" class="form-control">
+                                    <option value="available">Available</option>
+                                    <option value="on_trip">On Trip</option>
+                                    <option value="inactive">Inactive</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditDriver')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Update Driver</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Edit Route -->
+    <div id="modalEditRoute" class="custom-modal">
+        <div class="modal-dialog" style="max-width: 650px;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-pen-to-square"></i> Edit Route Details</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalEditRoute')">&times;</button>
+                </div>
+                <form id="editRouteForm" method="POST" action="">
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Route Name *</label>
+                                <input type="text" id="editRouteName" name="route_name" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Route Status *</label>
+                                <select id="editRouteStatus" name="status" class="form-control">
+                                    <option value="active">Active</option>
+                                    <option value="inactive">Inactive</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Starting Point *</label>
+                                <input type="text" id="editRouteStart" name="starting_point" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Destination *</label>
+                                <input type="text" id="editRouteDestination" name="destination" class="form-control" required>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Departure Time *</label>
+                                <input type="text" id="editRouteDeparture" name="departure_time" class="form-control" placeholder="e.g. 08:00 AM" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Estimated Arrival Time *</label>
+                                <input type="text" id="editRouteArrival" name="estimated_arrival_time" class="form-control" placeholder="e.g. 09:00 AM" required>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Assign Bus Fleet</label>
+                                <select id="editRouteBus" name="assigned_bus_id" class="form-control">
+                                    <option value="">-- No Bus Assigned --</option>
+                                    <option th:each="b : ${buses}" th:value="${b.id}" th:text="${b.busNumber + ' (' + b.busName + ')'}">KA-14-PES-101</option>
+                                </select>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Assign Driver</label>
+                                <select id="editRouteDriver" name="assigned_driver_id" class="form-control">
+                                    <option value="">-- No Driver Assigned --</option>
+                                    <option th:each="d : ${drivers}" th:value="${d.id}" th:text="${d.fullName + ' (' + d.phone + ')'}">Ramesh Kumar</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-3">
+                            <label>Total Approximate Distance (km)</label>
+                            <input type="number" step="0.1" id="editRouteDistance" name="total_distance_km" class="form-control">
+                        </div>
+
+                        <div class="form-group mb-3">
+                            <label>Description / Main Landmarks</label>
+                            <textarea id="editRouteDescription" name="description" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditRoute')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Save Route Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Edit Stop -->
+    <div id="modalEditStop" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-location-pen"></i> Edit Bus Stop</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalEditStop')">&times;</button>
+                </div>
+                <form id="editStopForm" method="POST" action="">
+                    <div class="modal-body">
+                        <div class="form-group mb-3">
+                            <label>Stop Name *</label>
+                            <input type="text" id="editStopName" name="stop_name" class="form-control" required>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Latitude *</label>
+                                <input type="number" step="0.00000001" id="editStopLatitude" name="latitude" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Longitude *</label>
+                                <input type="number" step="0.00000001" id="editStopLongitude" name="longitude" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Stop Order (Sequence along route)</label>
+                            <input type="number" id="editStopOrder" name="stop_order" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditStop')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Update Stop</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Edit Student -->
+    <div id="modalEditStudent" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-user-pen"></i> Edit Student Record</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalEditStudent')">&times;</button>
+                </div>
+                <form id="editStudentForm" method="POST" action="">
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Full Name *</label>
+                                <input type="text" id="editStudentFullName" name="full_name" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Email *</label>
+                                <input type="email" id="editStudentEmail" name="email" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>USN / Roll Number *</label>
+                                <input type="text" id="editStudentRoll" name="roll_number" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Department *</label>
+                                <input type="text" id="editStudentDept" name="department" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Phone Number *</label>
+                            <input type="tel" id="editStudentPhone" name="phone" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditStudent')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Update Student</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <footer th:replace="~{base :: footer}"></footer>
+
+    <!-- Leaflet JS library for Admin Fleet Map -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <script>
+        // Tab switching
+        function switchAdminTab(tabName, btn) {
+            document.querySelectorAll('.admin-tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.sidebar-nav-btn').forEach(el => el.classList.remove('active'));
+            
+            const targetTab = document.getElementById('tab-' + tabName);
+            if (targetTab) {
+                targetTab.classList.add('active');
+            }
+
+            if (btn) {
+                btn.classList.add('active');
+            } else {
+                const matchingBtn = document.querySelector(`.sidebar-nav-btn[data-tab='${tabName}']`);
+                if (matchingBtn) matchingBtn.classList.add('active');
+            }
+
+            // Invalidate Leaflet map size on tab switch so tiles render fully
+            if (tabName === 'live-map' && adminMap) {
+                setTimeout(() => adminMap.invalidateSize(), 200);
+            }
+        }
+
+        // Live client-side table filter
+        function filterTable(tableId, query) {
+            const table = document.getElementById(tableId);
+            if (!table) return;
+            const q = query.toLowerCase().trim();
+            const rows = table.querySelectorAll('tbody tr');
+            rows.forEach(r => {
+                const text = r.innerText.toLowerCase();
+                r.style.display = text.includes(q) ? '' : 'none';
+            });
+        }
+
+        // Modal helpers
+        function openModal(modalId) {
+            const m = document.getElementById(modalId);
+            if (m) {
+                m.classList.add('active');
+                document.body.style.overflow = 'hidden';
+                if (modalId === 'modalAddRoute') {
+                    setTimeout(initOrRefreshRouteCreatorMap, 200);
+                }
+            }
+        }
+
+        function toggleMaximizeRouteModal() {
+            const modal = document.getElementById('modalAddRoute');
+            if (!modal) return;
+            const isMax = modal.classList.toggle('is-maximized');
+
+            const icon = document.getElementById('iconMaximizeRouteModal');
+            const text = document.getElementById('textMaximizeRouteModal');
+            if (icon) {
+                icon.className = isMax ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
+            }
+            if (text) {
+                text.innerText = isMax ? 'Restore' : 'Maximize';
+            }
+
+            setTimeout(() => {
+                if (routeCreatorMap) {
+                    routeCreatorMap.invalidateSize();
+                    if (currentStops.length > 0) {
+                        const latlngs = currentStops.map(s => [s.lat, s.lon]);
+                        try {
+                            routeCreatorMap.fitBounds(L.polyline(latlngs).getBounds(), { padding: [50, 50] });
+                        } catch (e) {}
+                    }
+                }
+            }, 180);
+        }
+
+        function closeModal(modalId) {
+            if (modalId) {
+                const m = document.getElementById(modalId);
+                if (m) {
+                    m.classList.remove('active');
+                    if (modalId === 'modalAddRoute' && m.classList.contains('is-maximized')) {
+                        toggleMaximizeRouteModal();
+                    }
+                }
+            } else {
+                document.querySelectorAll('.custom-modal.active').forEach(m => {
+                    m.classList.remove('active');
+                    if (m.id === 'modalAddRoute' && m.classList.contains('is-maximized')) {
+                        toggleMaximizeRouteModal();
+                    }
+                });
+            }
+            if (!document.querySelector('.custom-modal.active')) {
+                document.body.style.overflow = '';
+            }
+        }
+
+        // Close modal when clicking on the dark backdrop outside of dialog
+        document.addEventListener('click', function(e) {
+            if (e.target && e.target.classList && e.target.classList.contains('custom-modal')) {
+                closeModal(e.target.id);
+            }
+        });
+
+        // Close modal on Escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' || e.key === 'Esc') {
+                closeModal();
+            }
+        });
+
+        function editBusFromBtn(btn) {
+            const id = btn.getAttribute('data-id');
+            const number = btn.getAttribute('data-number');
+            const name = btn.getAttribute('data-name');
+            const capacity = btn.getAttribute('data-capacity');
+            const status = btn.getAttribute('data-status');
+            editBusModal(id, number, name, capacity, status);
+        }
+
+        function editBusModal(id, number, name, capacity, status) {
+            document.getElementById('editBusForm').action = '/admin/bus/edit/' + id;
+            document.getElementById('editBusNumber').value = number;
+            document.getElementById('editBusName').value = name;
+            document.getElementById('editBusCapacity').value = capacity;
+            document.getElementById('editBusStatus').value = status;
+            openModal('modalEditBus');
+        }
+
+        function openAddStopFromBtn(btn) {
+            const routeId = btn.getAttribute('data-route-id');
+            const routeName = btn.getAttribute('data-route-name');
+            openAddStopModal(routeId, routeName);
+        }
+
+        function openAddStopModal(routeId, routeName) {
+            document.getElementById('addStopRouteId').value = routeId;
+            document.getElementById('addStopRouteName').innerText = routeName;
+            openModal('modalAddStop');
+        }
+
+        function editDriverFromBtn(btn) {
+            const id = btn.getAttribute('data-id');
+            document.getElementById('editDriverForm').action = '/admin/driver/edit/' + id;
+            document.getElementById('editDriverFullName').value = btn.getAttribute('data-name') || '';
+            document.getElementById('editDriverEmail').value = btn.getAttribute('data-email') || '';
+            document.getElementById('editDriverLicense').value = btn.getAttribute('data-license') || '';
+            document.getElementById('editDriverPhone').value = btn.getAttribute('data-phone') || '';
+            document.getElementById('editDriverExp').value = btn.getAttribute('data-exp') || '0';
+            document.getElementById('editDriverStatus').value = btn.getAttribute('data-status') || 'available';
+            openModal('modalEditDriver');
+        }
+
+        function editRouteFromBtn(btn) {
+            const id = btn.getAttribute('data-id');
+            document.getElementById('editRouteForm').action = '/admin/route/edit/' + id;
+            document.getElementById('editRouteName').value = btn.getAttribute('data-name') || '';
+            document.getElementById('editRouteStart').value = btn.getAttribute('data-start') || btn.getAttribute('data-source') || '';
+            document.getElementById('editRouteDestination').value = btn.getAttribute('data-destination') || '';
+            document.getElementById('editRouteDeparture').value = btn.getAttribute('data-departure') || '08:00 AM';
+            document.getElementById('editRouteArrival').value = btn.getAttribute('data-arrival') || '09:00 AM';
+            document.getElementById('editRouteStatus').value = btn.getAttribute('data-status') || 'active';
+            document.getElementById('editRouteBus').value = btn.getAttribute('data-bus-id') || '';
+            document.getElementById('editRouteDriver').value = btn.getAttribute('data-driver-id') || '';
+            document.getElementById('editRouteDistance').value = btn.getAttribute('data-distance') || '';
+            document.getElementById('editRouteDescription').value = btn.getAttribute('data-description') || '';
+            openModal('modalEditRoute');
+        }
+
+        // ================================================================
+        // Simplified Route Creator & Interactive Map Picker
+        // ================================================================
+        let routeCreatorMap = null;
+        let routeCreatorMarkers = [];
+        let routeCreatorPolyline = null;
+        let activeStopIdx = 0;
+
+        // Default initial stops: Start (Bhadravathi), Intermediate (Hole Honnur), Destination (PESITM)
+        let currentStops = [
+            { name: 'Bhadravathi Bus Stand', lat: 13.8400, lon: 75.7000 },
+            { name: 'Hole Honnur Circle', lat: 13.8950, lon: 75.6300 },
+            { name: 'PESITM Campus', lat: 13.9615, lon: 75.5082 }
+        ];
+
+        function initOrRefreshRouteCreatorMap() {
+            const mapContainer = document.getElementById('routeCreatorMap');
+            if (!mapContainer) return;
+
+            // Prepopulate start & destination inputs if empty
+            const startInput = document.getElementById('simpleRouteStart');
+            const destInput = document.getElementById('simpleRouteDest');
+            if (startInput && !startInput.value) {
+                startInput.value = currentStops[0].name;
+            }
+            if (destInput && !destInput.value) {
+                destInput.value = currentStops[currentStops.length - 1].name;
+            }
+
+            if (!routeCreatorMap) {
+                routeCreatorMap = L.map('routeCreatorMap', {
+                    zoomControl: true,
+                    attributionControl: false
+                }).setView([13.9000, 75.6000], 11);
+
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19
+                }).addTo(routeCreatorMap);
+
+                routeCreatorMap.on('click', function(e) {
+                    handleRouteMapClick(e.latlng);
+                });
+            }
+
+            setTimeout(() => {
+                if (routeCreatorMap) {
+                    routeCreatorMap.invalidateSize();
+                    renderStopsAndMap(true);
+                }
+            }, 250);
+        }
+
+        function onRouteEndpointsChange() {
+            const sVal = document.getElementById('simpleRouteStart').value;
+            const dVal = document.getElementById('simpleRouteDest').value;
+            if (currentStops.length > 0) currentStops[0].name = sVal || 'Starting Point';
+            if (currentStops.length > 1) currentStops[currentStops.length - 1].name = dVal || 'Destination';
+            renderStopsAndMap(false);
+        }
+
+        function addSimplifiedStop() {
+            const len = currentStops.length;
+            const prev = currentStops[len - 2] || currentStops[0];
+            const last = currentStops[len - 1];
+            const newLat = parseFloat(((prev.lat + last.lat) / 2).toFixed(6));
+            const newLon = parseFloat(((prev.lon + last.lon) / 2).toFixed(6));
+            
+            const newStop = {
+                name: 'Stop ' + len,
+                lat: newLat,
+                lon: newLon
+            };
+            
+            currentStops.splice(len - 1, 0, newStop);
+            activeStopIdx = len - 1; // set new stop as active target for map
+            renderStopsAndMap(true);
+            
+            const list = document.getElementById('simpleStopsList');
+            if (list) list.scrollTop = list.scrollHeight;
+        }
+
+        function removeSimpleStop(idx) {
+            if (idx === 0 || idx === currentStops.length - 1) {
+                alert('Starting Point and Destination stops cannot be removed.');
+                return;
+            }
+            if (currentStops.length <= 2) {
+                alert('A route must have at least 2 stops (Start and Destination).');
+                return;
+            }
+            currentStops.splice(idx, 1);
+            if (activeStopIdx >= currentStops.length) {
+                activeStopIdx = currentStops.length - 1;
+            }
+            renderStopsAndMap(true);
+        }
+
+        function setActiveStop(idx) {
+            if (idx >= 0 && idx < currentStops.length) {
+                activeStopIdx = idx;
+                renderStopsAndMap(false);
+                if (routeCreatorMap && currentStops[idx].lat && currentStops[idx].lon) {
+                    routeCreatorMap.panTo([currentStops[idx].lat, currentStops[idx].lon]);
+                }
+            }
+        }
+
+        function onStopNameChange(idx, val) {
+            if (idx >= 0 && idx < currentStops.length) {
+                currentStops[idx].name = val;
+                // If it's first or last stop, sync to start/dest inputs
+                if (idx === 0) {
+                    const startInput = document.getElementById('simpleRouteStart');
+                    if (startInput) startInput.value = val;
+                } else if (idx === currentStops.length - 1) {
+                    const destInput = document.getElementById('simpleRouteDest');
+                    if (destInput) destInput.value = val;
+                }
+                updateTargetLabel();
+            }
+        }
+
+        function handleRouteMapClick(latlng) {
+            if (currentStops.length === 0) return;
+            if (activeStopIdx < 0 || activeStopIdx >= currentStops.length) {
+                activeStopIdx = 0;
+            }
+
+            currentStops[activeStopIdx].lat = parseFloat(latlng.lat.toFixed(6));
+            currentStops[activeStopIdx].lon = parseFloat(latlng.lng.toFixed(6));
+
+            // Auto-advance active stop to next stop if not at the end
+            if (activeStopIdx < currentStops.length - 1) {
+                activeStopIdx++;
+            }
+
+            renderStopsAndMap(false);
+        }
+
+        function updateTargetLabel() {
+            const targetLabel = document.getElementById('activeStopTargetLabel');
+            if (targetLabel && currentStops[activeStopIdx]) {
+                const s = currentStops[activeStopIdx];
+                const tag = activeStopIdx === 0 ? ' (Start)' : (activeStopIdx === currentStops.length - 1 ? ' (Destination)' : '');
+                targetLabel.innerText = `Stop ${activeStopIdx + 1}${tag}: "${s.name || 'Unnamed'}"`;
+            }
+        }
+
+        function renderStopsAndMap(autoFit) {
+            // 1. Render Stop Cards in Left Panel
+            const listEl = document.getElementById('simpleStopsList');
+            if (listEl) {
+                listEl.innerHTML = '';
+                currentStops.forEach((s, idx) => {
+                    const isStart = idx === 0;
+                    const isDest = idx === currentStops.length - 1;
+                    const isActive = idx === activeStopIdx;
+
+                    const card = document.createElement('div');
+                    card.className = `stop-card-row ${isActive ? 'active-target' : ''} ${isStart ? 'is-start' : ''} ${isDest ? 'is-dest' : ''}`;
+                    card.onclick = (e) => {
+                        if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON' && !e.target.closest('button')) {
+                            setActiveStop(idx);
+                        }
+                    };
+
+                    let badgeColor = isStart ? '#10b981' : (isDest ? '#ef4444' : '#2563eb');
+                    let tagBadge = isStart ? '<span class="badge bg-success-subtle text-success border border-success-subtle px-1 small">Start</span>' :
+                                  (isDest ? '<span class="badge bg-danger-subtle text-danger border border-danger-subtle px-1 small">Dest</span>' : '');
+
+                    card.innerHTML = `
+                        <div class="stop-seq-badge" style="background-color: ${badgeColor};">${idx + 1}</div>
+                        <div class="flex-grow-1 d-flex flex-column gap-1">
+                            <div class="d-flex align-items-center gap-1">
+                                <input type="text" class="form-control form-control-sm border-0 bg-transparent fw-semibold p-0 text-navy" 
+                                       value="${s.name.replace(/"/g, '&quot;')}" placeholder="Stop name..." 
+                                       oninput="onStopNameChange(${idx}, this.value)" style="box-shadow: none; font-size: 0.9rem;">
+                                ${tagBadge}
+                            </div>
+                            <div class="small text-muted font-monospace" style="font-size: 0.75rem;">
+                                <i class="fa-solid fa-map-pin text-primary me-1"></i>${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}
+                                ${isActive ? '<span class="text-primary fw-bold ms-1">● Target</span>' : ''}
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-circle p-1" style="width: 28px; height: 28px;" 
+                                    title="Target this stop to place on map" onclick="setActiveStop(${idx}); event.stopPropagation();">
+                                <i class="fa-solid fa-crosshairs" style="font-size: 0.75rem;"></i>
+                            </button>
+                            ${(!isStart && !isDest) ? `
+                                <button type="button" class="btn btn-sm btn-outline-danger rounded-circle p-1" style="width: 28px; height: 28px;" 
+                                        title="Remove stop" onclick="removeSimpleStop(${idx}); event.stopPropagation();">
+                                    <i class="fa-solid fa-times" style="font-size: 0.75rem;"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+                    `;
+                    listEl.appendChild(card);
+                });
+            }
+
+            updateTargetLabel();
+
+            // 2. Render Markers & Polyline on Route Creator Map
+            if (!routeCreatorMap) return;
+
+            // Clear previous markers
+            routeCreatorMarkers.forEach(m => routeCreatorMap.removeLayer(m));
+            routeCreatorMarkers = [];
+
+            const latlngs = [];
+
+            currentStops.forEach((s, idx) => {
+                const isStart = idx === 0;
+                const isDest = idx === currentStops.length - 1;
+                const isActive = idx === activeStopIdx;
+                const color = isStart ? '#10b981' : (isDest ? '#ef4444' : '#2563eb');
+                const borderRing = isActive ? '3px solid #fbbf24' : '2.5px solid #ffffff';
+                const shadow = isActive ? 'box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.45);' : 'box-shadow: 0 3px 6px rgba(0,0,0,0.3);';
+
+                const icon = L.divIcon({
+                    className: 'custom-stop-div-icon',
+                    html: `<div style="background-color: ${color}; color: #ffffff; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; border: ${borderRing}; ${shadow} font-size: 13px; cursor: pointer;">${idx + 1}</div>`,
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 16]
+                });
+
+                const latLng = [s.lat, s.lon];
+                latlngs.push(latLng);
+
+                const marker = L.marker(latLng, { icon: icon, draggable: true }).addTo(routeCreatorMap);
+                marker.bindTooltip(`<strong>Stop ${idx + 1}:</strong> ${s.name}<br><small class="text-muted">Drag to adjust position</small>`, { direction: 'top', offset: [0, -16] });
+
+                marker.on('click', () => {
+                    setActiveStop(idx);
+                });
+
+                marker.on('dragend', (e) => {
+                    const pos = e.target.getLatLng();
+                    currentStops[idx].lat = parseFloat(pos.lat.toFixed(6));
+                    currentStops[idx].lon = parseFloat(pos.lng.toFixed(6));
+                    activeStopIdx = idx;
+                    renderStopsAndMap(false);
+                });
+
+                routeCreatorMarkers.push(marker);
+            });
+
+            // Draw / Update Route Preview Polyline
+            if (routeCreatorPolyline) {
+                routeCreatorPolyline.setLatLngs(latlngs);
+            } else {
+                routeCreatorPolyline = L.polyline(latlngs, {
+                    color: '#2563eb',
+                    weight: 5,
+                    opacity: 0.9,
+                    lineJoin: 'round',
+                    dashArray: '8, 8'
+                }).addTo(routeCreatorMap);
+            }
+
+            // Calculate total distance along stops
+            let totalMeters = 0;
+            for (let i = 0; i < latlngs.length - 1; i++) {
+                totalMeters += L.latLng(latlngs[i]).distanceTo(L.latLng(latlngs[i+1]));
+            }
+            const totalKm = (totalMeters / 1000).toFixed(1);
+
+            const badge = document.getElementById('routePreviewBadge');
+            if (badge) {
+                badge.innerText = `${currentStops.length} Stops · ~${totalKm} km`;
+            }
+
+            const distInput = document.getElementById('simpleRouteDistance');
+            if (distInput && (!distInput.value || distInput.dataset.autoFilled === 'true')) {
+                distInput.value = totalKm;
+                distInput.dataset.autoFilled = 'true';
+            }
+
+            if (autoFit && latlngs.length > 0) {
+                try {
+                    routeCreatorMap.fitBounds(L.polyline(latlngs).getBounds(), { padding: [40, 40] });
+                } catch (e) {
+                    // Ignore if bounds cannot be computed
+                }
+            }
+        }
+
+        function submitSimplifiedRouteForm() {
+            const errAlert = document.getElementById('routeCreateErrorAlert');
+            const errMsg = document.getElementById('routeCreateErrorMessage');
+            if (errAlert) errAlert.classList.add('d-none');
+
+            const nameInput = document.getElementById('simpleRouteName');
+            const startInput = document.getElementById('simpleRouteStart');
+            const destInput = document.getElementById('simpleRouteDest');
+
+            if (!nameInput || !nameInput.value.trim()) {
+                showRouteError('Please enter a Route Name (e.g. Route 07 - Bhadravathi Express).');
+                if (nameInput) nameInput.focus();
+                return;
+            }
+            if (!startInput || !startInput.value.trim()) {
+                showRouteError('Please enter the Starting Point.');
+                if (startInput) startInput.focus();
+                return;
+            }
+            if (!destInput || !destInput.value.trim()) {
+                showRouteError('Please enter the Destination.');
+                if (destInput) destInput.focus();
+                return;
+            }
+            if (currentStops.length < 2) {
+                showRouteError('A route must have at least 2 stops: Starting Point and Destination.');
+                return;
+            }
+
+            // Validate all stops
+            for (let i = 0; i < currentStops.length; i++) {
+                const s = currentStops[i];
+                if (!s.name || !s.name.trim()) {
+                    showRouteError(`Stop #${i + 1} is missing a name. Please enter a name for all stops.`);
+                    return;
+                }
+                if (!s.lat || !s.lon || isNaN(s.lat) || isNaN(s.lon)) {
+                    showRouteError(`Stop #${i + 1} (${s.name}) does not have a map location. Click on the map to pin its position.`);
+                    return;
+                }
+            }
+
+            // Populate hidden inputs in the form
+            const form = document.getElementById('simplifiedRouteForm');
+            form.querySelectorAll('.dynamic-stop-param').forEach(el => el.remove());
+
+            currentStops.forEach(s => {
+                const inputName = document.createElement('input');
+                inputName.type = 'hidden';
+                inputName.name = 'stop_names';
+                inputName.className = 'dynamic-stop-param';
+                inputName.value = s.name.trim();
+                form.appendChild(inputName);
+
+                const inputLat = document.createElement('input');
+                inputLat.type = 'hidden';
+                inputLat.name = 'stop_lats';
+                inputLat.className = 'dynamic-stop-param';
+                inputLat.value = s.lat;
+                form.appendChild(inputLat);
+
+                const inputLon = document.createElement('input');
+                inputLon.type = 'hidden';
+                inputLon.name = 'stop_lons';
+                inputLon.className = 'dynamic-stop-param';
+                inputLon.value = s.lon;
+                form.appendChild(inputLon);
+            });
+
+            form.submit();
+        }
+
+        function showRouteError(msg) {
+            const errAlert = document.getElementById('routeCreateErrorAlert');
+            const errMsg = document.getElementById('routeCreateErrorMessage');
+            if (errAlert && errMsg) {
+                errMsg.innerText = msg;
+                errAlert.classList.remove('d-none');
+                errAlert.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } else {
+                alert(msg);
+            }
+        }
+
+        function editStopFromBtn(btn) {
+            const id = btn.getAttribute('data-id');
+            document.getElementById('editStopForm').action = '/admin/stop/edit/' + id;
+            document.getElementById('editStopName').value = btn.getAttribute('data-name') || '';
+            document.getElementById('editStopLatitude').value = btn.getAttribute('data-lat') || '';
+            document.getElementById('editStopLongitude').value = btn.getAttribute('data-lon') || '';
+            document.getElementById('editStopOrder').value = btn.getAttribute('data-order') || '';
+            openModal('modalEditStop');
+        }
+
+        function editStudentFromBtn(btn) {
+            const id = btn.getAttribute('data-id');
+            document.getElementById('editStudentForm').action = '/admin/student/edit/' + id;
+            document.getElementById('editStudentFullName').value = btn.getAttribute('data-name') || '';
+            document.getElementById('editStudentEmail').value = btn.getAttribute('data-email') || '';
+            document.getElementById('editStudentRoll').value = btn.getAttribute('data-roll') || '';
+            document.getElementById('editStudentDept').value = btn.getAttribute('data-dept') || '';
+            document.getElementById('editStudentPhone').value = btn.getAttribute('data-phone') || '';
+            openModal('modalEditStudent');
+        }
+
+        // ================================================================
+        // Admin Live Fleet Tracking Map
+        // ================================================================
+        let adminMap = null;
+        let adminBusMarkers = {};
+
+        function initAdminFleetMap() {
+            const pesitCoords = [13.9615, 75.5082];
+            adminMap = L.map('adminFleetMap').setView(pesitCoords, 12);
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap contributors | PESITM Shivamogga Transit Monitor'
+            }).addTo(adminMap);
+
+            // Fetch live fleet positions immediately, then every 4 seconds
+            pollAdminFleet();
+            setInterval(pollAdminFleet, 4000);
+        }
+
+        async function pollAdminFleet() {
+            try {
+                const response = await fetch('/api/admin/active-fleet-locations');
+                const data = await response.json();
+
+                if (!data.success) return;
+
+                const fleet = data.fleet || [];
+                const statusText = document.getElementById('adminFleetStatusText');
+                if (statusText) {
+                    statusText.innerText = `${fleet.length} Active Bus${fleet.length === 1 ? '' : 'es'} in Transit`;
+                }
+
+                const currentBusIds = new Set();
+                const boundsPoints = [];
+
+                fleet.forEach(item => {
+                    currentBusIds.add(item.bus_id);
+
+                    if (item.has_location) {
+                        const latLng = [parseFloat(item.latitude), parseFloat(item.longitude)];
+                        boundsPoints.push(latLng);
+
+                        const bNum = item.bus_number || item.busNumber || 'Bus';
+                        const bName = item.bus_name || item.busName || '';
+                        const rName = item.route_name || item.routeName || 'Active Route';
+                        const dName = item.driver_name || item.driverName || 'Driver';
+                        const dPhone = (item.driver_phone || item.driverPhone) ? `(${item.driver_phone || item.driverPhone})` : '';
+                        const spd = item.speed != null ? item.speed : 0;
+                        const tAgo = item.time_ago || item.timeAgo || 'just now';
+
+                        const popupHtml = `
+                            <div style="font-family: inherit; font-size: 13px;">
+                                <strong style="color: #1e40af; font-size: 14px;">${bNum}</strong><br>
+                                <span>${bName}</span><br>
+                                <span style="color: #2563eb; font-weight: 600;">${rName}</span><br>
+                                <span>Driver: <strong>${dName}</strong> ${dPhone}</span><br>
+                                <span>Speed: <strong>${spd} km/h</strong></span><br>
+                                <small style="color: #64748b;">Last Updated: ${tAgo}</small>
+                            </div>
+                        `;
+
+                        if (adminBusMarkers[item.bus_id]) {
+                            // Update existing marker
+                            adminBusMarkers[item.bus_id].setLatLng(latLng);
+                            adminBusMarkers[item.bus_id].setPopupContent(popupHtml);
+                        } else {
+                            // Create new marker
+                            const busIcon = L.divIcon({
+                                className: 'custom-bus-div-icon',
+                                html: `
+                                    <div class="bus-marker-bubble">
+                                        <i class="fa-solid fa-bus"></i>
+                                    </div>
+                                `,
+                                iconSize: [44, 44],
+                                iconAnchor: [22, 44],
+                                popupAnchor: [0, -44]
+                            });
+
+                            const marker = L.marker(latLng, { icon: busIcon }).addTo(adminMap);
+                            marker.bindPopup(popupHtml);
+                            adminBusMarkers[item.bus_id] = marker;
+                        }
+                    }
+                });
+
+                // Remove markers for buses that stopped their trip
+                Object.keys(adminBusMarkers).forEach(busId => {
+                    if (!currentBusIds.has(parseInt(busId))) {
+                        adminMap.removeLayer(adminBusMarkers[busId]);
+                        delete adminBusMarkers[busId];
+                    }
+                });
+
+            } catch (err) {
+                console.error('[Admin fleet poll error]:', err);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initAdminFleetMap();
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const tab = urlParams.get('tab');
+            if (tab) {
+                const btn = document.querySelector(`[onclick*="'${tab}'"]`);
+                if (btn) btn.click();
+            }
+        });
+    </script>
+</body>
+</html>

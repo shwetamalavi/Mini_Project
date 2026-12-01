@@ -1,0 +1,69 @@
+package edu.pesit.bustracker.dao;
+
+import edu.pesit.bustracker.model.BusLocation;
+import edu.pesit.bustracker.service.HaversineService;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Repository
+public class LocationDao {
+
+    private final JdbcTemplate jdbcTemplate;
+    private final HaversineService haversineService;
+    private final RowMapper<BusLocation> locationRowMapper;
+
+    public LocationDao(JdbcTemplate jdbcTemplate, HaversineService haversineService) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.haversineService = haversineService;
+        this.locationRowMapper = (rs, rowNum) -> {
+            BusLocation loc = new BusLocation();
+            loc.setId(rs.getInt("id"));
+            loc.setTripId(rs.getInt("trip_id"));
+            loc.setBusId(rs.getInt("bus_id"));
+            loc.setLatitude(rs.getBigDecimal("latitude"));
+            loc.setLongitude(rs.getBigDecimal("longitude"));
+            loc.setSpeed(rs.getBigDecimal("speed"));
+            loc.setHeading(rs.getBigDecimal("heading"));
+            if (rs.getTimestamp("timestamp") != null) {
+                LocalDateTime ts = rs.getTimestamp("timestamp").toLocalDateTime();
+                loc.setTimestamp(ts);
+                loc.setTimeAgo(haversineService.formatTimeAgo(ts));
+                loc.setIsStale(haversineService.isLocationStale(ts));
+            }
+
+            loc.setRouteId(rs.getInt("route_id"));
+            loc.setRouteName(rs.getString("route_name"));
+            loc.setDriverName(rs.getString("driver_name"));
+            loc.setDriverPhone(rs.getString("driver_phone"));
+            return loc;
+        };
+    }
+
+    public void recordLocation(int tripId, int busId, BigDecimal lat, BigDecimal lon, BigDecimal speed, BigDecimal heading) {
+        String sql = "INSERT INTO bus_locations (trip_id, bus_id, latitude, longitude, speed, heading) VALUES (?, ?, ?, ?, ?, ?)";
+        jdbcTemplate.update(sql, tripId, busId, lat, lon, speed, heading);
+    }
+
+    public BusLocation findLatestLocationByBusId(int busId) {
+        String sql = """
+            SELECT l.*, t.route_id, r.route_name, u.full_name AS driver_name, d.phone AS driver_phone
+            FROM bus_locations l
+            JOIN trips t ON l.trip_id = t.id
+            JOIN routes r ON t.route_id = r.id
+            JOIN drivers d ON t.driver_id = d.id
+            JOIN users u ON d.user_id = u.id
+            WHERE l.bus_id = ?
+            ORDER BY l.timestamp DESC LIMIT 1
+        """;
+        try {
+            return jdbcTemplate.queryForObject(sql, locationRowMapper, busId);
+        } catch (EmptyResultDataAccessException e) {
+            return null;
+        }
+    }
+}

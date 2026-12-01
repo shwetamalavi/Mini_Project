@@ -1,0 +1,185 @@
+-- ====================================================================
+-- College Bus Tracking System: "Where is my PESIT Bus?"
+-- Database Schema for MySQL 8.0
+-- ====================================================================
+
+-- 1. Create Database if not exists
+CREATE DATABASE IF NOT EXISTS college_bus_tracker
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
+USE college_bus_tracker;
+
+-- 2. Drop existing tables in reverse dependency order if recreating
+DROP TABLE IF EXISTS bus_locations;
+DROP TABLE IF EXISTS trips;
+DROP TABLE IF EXISTS bus_stops;
+DROP TABLE IF EXISTS routes;
+DROP TABLE IF EXISTS buses;
+DROP TABLE IF EXISTS drivers;
+DROP TABLE IF EXISTS students;
+DROP TABLE IF EXISTS users;
+
+-- ====================================================================
+-- Table 1: users
+-- Central user entity for authentication across all three roles.
+-- ====================================================================
+CREATE TABLE users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    role ENUM('student', 'driver', 'admin') NOT NULL,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 2: students
+-- Profile information for college students linked to users table.
+-- ====================================================================
+CREATE TABLE students (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL UNIQUE,
+    roll_number VARCHAR(30) NOT NULL UNIQUE,
+    department VARCHAR(50) DEFAULT 'Computer Science',
+    phone VARCHAR(20) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_student_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 3: drivers
+-- Profile information for bus drivers linked to users table.
+-- Note: Drivers are NOT permanently bound to buses.
+-- ====================================================================
+CREATE TABLE drivers (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL UNIQUE,
+    license_number VARCHAR(50) NOT NULL UNIQUE,
+    phone VARCHAR(20) NOT NULL,
+    experience_years INT DEFAULT 0,
+    status ENUM('available', 'on_trip', 'inactive') DEFAULT 'available',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_driver_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 4: buses
+-- College bus fleet records.
+-- ====================================================================
+CREATE TABLE buses (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    bus_number VARCHAR(30) NOT NULL UNIQUE,  -- e.g., 'KA-05-PES-101'
+    bus_name VARCHAR(100) NOT NULL,          -- e.g., 'PESIT Express 01'
+    capacity INT NOT NULL DEFAULT 50,
+    status ENUM('active', 'inactive', 'maintenance') DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 5: routes
+-- Defined routes between college and various parts of the city.
+-- ====================================================================
+CREATE TABLE routes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    route_name VARCHAR(100) NOT NULL,        -- e.g., 'Route 1: Majestic to PESIT RR Campus'
+    source VARCHAR(100) NOT NULL,
+    destination VARCHAR(100) NOT NULL,
+    description TEXT NULL,
+    total_distance_km DECIMAL(6, 2) DEFAULT 0.00,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 6: bus_stops
+-- Predefined stops along each route with geographic coordinates.
+-- Ordered sequentially by stop_order.
+-- ====================================================================
+CREATE TABLE bus_stops (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    route_id INT NOT NULL,
+    stop_name VARCHAR(100) NOT NULL,
+    latitude DECIMAL(10, 8) NOT NULL,
+    longitude DECIMAL(11, 8) NOT NULL,
+    stop_order INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_stop_route FOREIGN KEY (route_id)
+        REFERENCES routes(id) ON DELETE CASCADE,
+    UNIQUE KEY uk_route_stop_order (route_id, stop_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 7: trips
+-- Represents an active or completed trip.
+-- Dynamic binding: Driver selects bus and route on trip start.
+-- ====================================================================
+CREATE TABLE trips (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    bus_id INT NOT NULL,
+    driver_id INT NOT NULL,
+    route_id INT NOT NULL,
+    start_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    end_time TIMESTAMP NULL,
+    status ENUM('active', 'completed', 'cancelled') DEFAULT 'active',
+    notes VARCHAR(255) NULL,
+    CONSTRAINT fk_trip_bus FOREIGN KEY (bus_id)
+        REFERENCES buses(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_trip_driver FOREIGN KEY (driver_id)
+        REFERENCES drivers(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_trip_route FOREIGN KEY (route_id)
+        REFERENCES routes(id) ON DELETE RESTRICT,
+    INDEX idx_trip_bus_status (bus_id, status),
+    INDEX idx_trip_driver_status (driver_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 8: bus_locations
+-- Real-time and historical GPS telemetry points received from drivers.
+-- ====================================================================
+CREATE TABLE bus_locations (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    trip_id INT NOT NULL,
+    bus_id INT NOT NULL,
+    latitude DECIMAL(10, 8) NOT NULL,
+    longitude DECIMAL(11, 8) NOT NULL,
+    speed DECIMAL(5, 2) DEFAULT 0.00,        -- Speed in km/h
+    heading DECIMAL(5, 2) DEFAULT 0.00,      -- Heading in degrees
+    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_loc_trip FOREIGN KEY (trip_id)
+        REFERENCES trips(id) ON DELETE CASCADE,
+    CONSTRAINT fk_loc_bus FOREIGN KEY (bus_id)
+        REFERENCES buses(id) ON DELETE CASCADE,
+    INDEX idx_bus_loc_time (bus_id, timestamp),
+    INDEX idx_trip_loc_time (trip_id, timestamp)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- ====================================================================
+-- Initial Seed Data: PESITM Shivamogga
+-- ====================================================================
+INSERT INTO buses (id, bus_number, bus_name, capacity, status) VALUES
+(1, 'KA-14-PES-101', 'PESITM Sagar Road Express 01', 55, 'active'),
+(2, 'KA-14-PES-102', 'PESITM Vinobhanagar Shuttle 02', 50, 'active'),
+(3, 'KA-14-PES-103', 'PESITM Station Line 03', 45, 'active'),
+(4, 'KA-14-PES-104', 'PESITM Vidyanagar Line 04', 50, 'inactive')
+ON DUPLICATE KEY UPDATE bus_number = VALUES(bus_number), bus_name = VALUES(bus_name);
+
+INSERT INTO routes (id, route_name, source, destination, description, total_distance_km) VALUES
+(1, 'Route 1: Shivamogga KSRTC to PESITM Campus', 'Shivamogga KSRTC Central Stand', 'PESITM Campus, Sagar Road', 'Major transit route through central Shivamogga via Gopi Circle, Durgigudi, Alkola, and Navule to PESITM', 11.50),
+(2, 'Route 2: Railway Station to PESITM Campus', 'Shivamogga Town Railway Station (SMET)', 'PESITM Campus, Sagar Road', 'Direct connectivity from Shivamogga Town Railway Station via Vinobhanagar and APMC Yard', 12.20),
+(3, 'Route 3: Vidyanagar to PESITM Campus', 'Vidyanagar B.H. Road', 'PESITM Campus, Sagar Road', 'Southern Shivamogga residential corridor via Vidyanagar and Savalanga Road junction to PESITM', 13.80)
+ON DUPLICATE KEY UPDATE route_name = VALUES(route_name), source = VALUES(source), destination = VALUES(destination);
+
+INSERT INTO bus_stops (route_id, stop_name, latitude, longitude, stop_order) VALUES
+(1, 'Shivamogga KSRTC Central Stand', 13.92899000, 75.56806000, 1),
+(1, 'Gopi Circle (Nehru Road)', 13.93500000, 75.57150000, 2),
+(1, 'Mahaveer Circle (Durgigudi)', 13.93280000, 75.56300000, 3),
+(1, 'Alkola Circle (Sagar Road)', 13.94740000, 75.54330000, 4),
+(1, 'Navule Bypass / Ring Road Junction', 13.95110000, 75.53500000, 5),
+(1, 'Kotegangoor Post', 13.95750000, 75.51950000, 6),
+(1, 'PESITM Campus Main Gate (Sagar Road)', 13.96150000, 75.50820000, 7)
+ON DUPLICATE KEY UPDATE stop_name = VALUES(stop_name), latitude = VALUES(latitude), longitude = VALUES(longitude);

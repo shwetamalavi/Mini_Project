@@ -811,6 +811,7 @@
 
     <!-- Leaflet JS -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script src="/js/location_label.js?v=60"></script>
 
     <script>
         // Tab switching logic
@@ -876,15 +877,21 @@
                 data.fleet.forEach(item => {
                     if (item.has_location) {
                         const latLng = [item.latitude, item.longitude];
-                        const popupContent = `
-                            <div style="font-family: 'Inter', sans-serif; padding: 4px;">
-                                <strong style="font-size: 14px; color: #0f172a;">${item.bus_number}</strong><br>
-                                <span style="font-size: 12px; color: #059669; font-weight: 600;">${item.bus_name}</span><br>
-                                <span style="font-size: 12px; color: #64748b;">Driver: ${item.driver_name || 'N/A'}</span><br>
-                                <span style="font-size: 11px; color: #475569;">Route: ${item.route_name || 'Assigned'}</span><br>
+                        const resolver = window.LocationLabelResolver;
+                        const esc = resolver ? resolver.escapeHtml : (s) => String(s ?? '');
+                        const locKey = resolver ? resolver.makeKey(item.latitude, item.longitude) : null;
+                        const cached = resolver ? resolver.getCached(item.latitude, item.longitude) : null;
+                        const makePopup = (geo) => `
+                            <div style="font-family: 'Inter', sans-serif; padding: 4px; max-width: 240px;">
+                                <strong style="font-size: 14px; color: #0f172a;">${esc(item.bus_number)}</strong><br>
+                                <span style="font-size: 12px; color: #059669; font-weight: 600;">${esc(item.bus_name)}</span><br>
+                                <span style="font-size: 12px; color: #64748b;">Driver: ${esc(item.driver_name || 'N/A')}</span><br>
+                                <span style="font-size: 11px; color: #475569;">Route: ${esc(item.route_name || 'Assigned')}</span><br>
+                                ${geo && geo.full_address ? `<span style="font-size: 11px; color: #0f172a; display:block; margin: 3px 0;"><strong>Location:</strong> ${esc(geo.full_address)}</span>` : `<span style="font-size: 11px; color: #64748b;">GPS: ${Number(item.latitude).toFixed(5)}, ${Number(item.longitude).toFixed(5)}</span><br>`}
                                 <span style="font-size: 11px; color: #10b981;">Speed: ${item.speed || 0} km/h</span>
                             </div>
                         `;
+                        const popupContent = makePopup(cached);
 
                         if (fleetMarkers[item.bus_id]) {
                             fleetMarkers[item.bus_id].setLatLng(latLng);
@@ -893,6 +900,14 @@
                             const marker = L.marker(latLng, { icon: busIcon }).addTo(fleetMap);
                             marker.bindPopup(popupContent);
                             fleetMarkers[item.bus_id] = marker;
+                        }
+                        if (resolver && !cached && locKey) {
+                            resolver.resolve(item.latitude, item.longitude).then((geo) => {
+                                const m = fleetMarkers[item.bus_id];
+                                if (m && resolver.makeKey(m.getLatLng().lat, m.getLatLng().lng) === locKey) {
+                                    m.setPopupContent(makePopup(geo));
+                                }
+                            });
                         }
                     }
                 });

@@ -83,7 +83,8 @@ public class DriverDao {
 
     private static final String BASE_DRIVER_QUERY = """
         SELECT d.id, d.user_id, d.license_number, d.phone, d.experience_years, d.status, d.created_at,
-               d.assigned_bus_id, d.assigned_route_id,
+               r.id AS assigned_route_id,
+               r.assigned_bus_id AS assigned_bus_id,
                u.username, u.full_name, u.email,
                b.bus_number AS assigned_bus_number,
                b.bus_name AS assigned_bus_name,
@@ -95,8 +96,12 @@ public class DriverDao {
                r.estimated_arrival_time AS assigned_arrival_time
         FROM drivers d
         JOIN users u ON d.user_id = u.id
-        LEFT JOIN buses b ON d.assigned_bus_id = b.id
-        LEFT JOIN routes r ON d.assigned_route_id = r.id
+        LEFT JOIN routes r ON r.id = (
+            SELECT r2.id FROM routes r2
+            WHERE r2.assigned_driver_id = d.id
+            ORDER BY r2.id DESC LIMIT 1
+        )
+        LEFT JOIN buses b ON r.assigned_bus_id = b.id
     """;
 
     public List<Driver> findAllDrivers() {
@@ -166,6 +171,12 @@ public class DriverDao {
 
     public void updateDriverStatus(int driverId, String status) {
         jdbcTemplate.update("UPDATE drivers SET status = ? WHERE id = ?", status, driverId);
+    }
+
+    @Transactional
+    public void unassignDriver(int driverId) {
+        jdbcTemplate.update("UPDATE routes SET assigned_driver_id = NULL WHERE assigned_driver_id = ?", driverId);
+        jdbcTemplate.update("UPDATE drivers SET assigned_route_id = NULL, assigned_bus_id = NULL WHERE id = ?", driverId);
     }
 
     public void deleteDriver(int driverId) {

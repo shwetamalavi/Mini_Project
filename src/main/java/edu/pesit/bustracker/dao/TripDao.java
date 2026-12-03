@@ -36,6 +36,11 @@ public class TripDao {
         }
         t.setStatus(rs.getString("status"));
         t.setNotes(rs.getString("notes"));
+        try {
+            t.setBroadcasterSessionId(rs.getString("broadcaster_session_id"));
+        } catch (Exception ignored) {
+            t.setBroadcasterSessionId(null);
+        }
 
         // Joined fields
         t.setBusNumber(rs.getString("bus_number"));
@@ -62,6 +67,24 @@ public class TripDao {
         """;
         try {
             return jdbcTemplate.queryForObject(sql, tripRowMapper, driverId);
+        } catch (EmptyResultDataAccessException e) {
+            return null;
+        }
+    }
+
+    public Trip findById(int tripId) {
+        String sql = """
+            SELECT t.*, b.bus_number, b.bus_name, u.full_name AS driver_name, d.phone AS driver_phone,
+                   r.route_name, r.source, r.destination
+            FROM trips t
+            JOIN buses b ON t.bus_id = b.id
+            JOIN drivers d ON t.driver_id = d.id
+            JOIN users u ON d.user_id = u.id
+            JOIN routes r ON t.route_id = r.id
+            WHERE t.id = ?
+        """;
+        try {
+            return jdbcTemplate.queryForObject(sql, tripRowMapper, tripId);
         } catch (EmptyResultDataAccessException e) {
             return null;
         }
@@ -103,19 +126,26 @@ public class TripDao {
 
     @Transactional
     public Trip startTrip(int driverId, int busId, int routeId, String notes) {
-        // Auto-end any previous active trip for this driver
+        return startTrip(driverId, busId, routeId, notes, null);
+    }
+
+    @Transactional
+    public Trip startTrip(int driverId, int busId, int routeId, String notes, String broadcasterSessionId) {
+        // Prevent duplicate/simultaneous active trips for the same driver or bus; do NOT hijack an active broadcaster
         Trip existing = findActiveTripByDriver(driverId);
         if (existing != null) {
-            endTrip(existing.getId());
+            throw new IllegalStateException("CONFLICT: Active trip #" + existing.getId()
+                    + " is already running for your account on an active device. End that trip first.");
         }
 
         // Check if bus is already on an active trip by another driver
         Trip busTrip = findActiveTripByBus(busId);
         if (busTrip != null) {
-            throw new IllegalArgumentException("Selected bus is already running on another active trip.");
+            throw new IllegalStateException("CONFLICT: Selected bus is already running on active trip #"
+                    + busTrip.getId() + ".");
         }
 
-        String insertSql = "INSERT INTO trips (bus_id, driver_id, route_id, status, notes) VALUES (?, ?, ?, 'active', ?)";
+        String insertSql = "INSERT INTO trips (bus_id, driver_id, route_id, status, notes, broadcaster_session_id) VALUES (?, ?, ?, 'active', ?, ?)";
         KeyHolder keyHolder = new GeneratedKeyHolder();
 
         jdbcTemplate.update(con -> {
@@ -124,6 +154,7 @@ public class TripDao {
             ps.setInt(2, driverId);
             ps.setInt(3, routeId);
             ps.setString(4, notes);
+            ps.setString(5, broadcasterSessionId);
             return ps;
         }, keyHolder);
 
@@ -142,7 +173,10 @@ public class TripDao {
             tripId
         );
 
-        jdbcTemplate.update("UPDATE trips SET status = 'completed', end_time = CURRENT_TIMESTAMP WHERE id = ?", tripId);
+        jdbcTemplate.update(
+            "UPDATE trips SET status = 'completed', end_time = CURRENT_TIMESTAMP, broadcaster_session_id = NULL WHERE id = ?",
+            tripId
+        );
 
         if (driverId != null) {
             jdbcTemplate.update("UPDATE drivers SET status = 'available' WHERE id = ?", driverId);

@@ -186,6 +186,12 @@
                             </div>
                         </div>
 
+                        <div id="spuDriverAddressCard" class="p-3 mt-3 rounded-3" style="background: #f8fafc; border: 1px solid #e2e8f0;">
+                            <div class="small fw-bold text-muted mb-1"><i class="fa-solid fa-location-dot text-danger me-1"></i> Current Location</div>
+                            <div id="dispSpuDriverShortLoc" class="fw-bold" style="color: #0f172a; font-size: 0.95rem;">Waiting for GPS location...</div>
+                            <div id="dispSpuDriverFullAddr" class="small text-muted mt-1" style="line-height: 1.35;">Full street, area &amp; city will appear here once GPS locks.</div>
+                        </div>
+
                         <!-- Broadcasting Status Indicator -->
                         <div class="telemetry-status-box mt-4">
                             <div class="status-indicator-dot" id="statusDot"></div>
@@ -254,6 +260,7 @@
     </main>
 
     <!-- Bilingual Driver i18n & Location Broadcasting Script -->
+    <script src="/js/location_label.js?v=60"></script>
     <script src="/js/driver_i18n.js"></script>
 
     <script th:inline="javascript">
@@ -363,6 +370,25 @@
                     document.getElementById('dispGpsLon').innerText = lon.toFixed(6);
                     document.getElementById('dispGpsSpeed').innerHTML = `${speed} <small>km/h</small>`;
                     document.getElementById('dispGpsAccuracy').innerHTML = `&plusmn; ${accuracy} <small>m</small>`;
+                    if (window.LocationLabelResolver) {
+                        const card = document.getElementById('spuDriverAddressCard');
+                        const key = window.LocationLabelResolver.makeKey(lat, lon);
+                        const cached = window.LocationLabelResolver.getCached(lat, lon);
+                        const applySpuAddr = (geo) => {
+                            const sEl = document.getElementById('dispSpuDriverShortLoc');
+                            const fEl = document.getElementById('dispSpuDriverFullAddr');
+                            if (sEl && geo) sEl.innerText = geo.short_name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+                            if (fEl && geo) fEl.innerText = geo.full_address || `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+                        };
+                        if (cached) {
+                            applySpuAddr(cached);
+                        } else if (card && card.dataset.locKey !== key) {
+                            card.dataset.locKey = key || '';
+                            window.LocationLabelResolver.resolve(lat, lon).then((geo) => {
+                                if (card.dataset.locKey === key) applySpuAddr(geo);
+                            });
+                        }
+                    }
 
                     fetch('/driver/update-location', {
                         method: 'POST',

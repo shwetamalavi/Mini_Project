@@ -14,20 +14,43 @@
 // Global State
 let map = null;
 let busMarker = null;
+let busAccuracyCircle = null;
 let stopMarkers = [];
 let routePolyline = null;
 let currentBusId = null;
 let currentRouteId = null;
 let currentRouteStops = [];
 let selectedTargetStopId = null;
+let userSelectedTargetStop = false;
+let routeProgressState = {
+    routeId: null,
+    busId: null,
+    direction: null,
+    arrivedStopIds: new Set(),
+    departedStopIds: new Set(),
+    maxConfirmedPassedIdx: -1
+};
+let lastAutoEtaFetchMs = 0;
+let lastAutoEtaStopId = null;
 let pollingInterval = null;
+let userManuallySelectedRoute = false;
+let fleetSyncInterval = null;
+let allBusesUnsubscribe = null;
+let pendingSubscriptionBusId = null;
 let lastKnownLocation = null;
+let lastKnownLocationTimestampMs = 0;
+let studentFreshnessInterval = null;
 
 // Destination-Based Route Selection State
 let selectedDestination = '';
 let selectedBoardingPoint = '';
 let currentResolvedRoute = null;
 let currentDirection = 'forward'; // 'forward' = Towards PESITM Campus, 'reverse' = Towards Destination
+window.ALL_CATALOG_STOPS = [];
+window.ROUTE_STOP_OPTIONS = {};
+let comboboxSearchTimers = {};
+let comboboxGeoResults = { from: [], to: [] };
+let comboboxSuppressFilterOnce = { from: false, to: false };
 
 // Directory of the 5 Registered College Routes
 const ROUTE_DIRECTORY = {
@@ -78,6 +101,14 @@ const ROUTE_DIRECTORY = {
         source: 'Tiptur (Manchenahalli Cross)',
         destination: 'PESITM Campus',
         defaultBusId: 6
+    },
+    10: {
+        id: 10,
+        name: 'Route 10: Old town (Bhadravathi)',
+        shortName: 'Old town (Bhadravathi) to PESITM Campus',
+        source: 'Siddharudha nagar',
+        destination: 'PESITM Campus, Sagar Road',
+        defaultBusId: 10
     }
 };
 
@@ -88,7 +119,9 @@ const EXTERNAL_DESTINATIONS = [
     { value: 'Arenakoppa', label: 'Arenakoppa', routeId: 4 },
     { value: 'Bhadravathi', label: 'Bhadravathi', routeId: 5 },
     { value: 'Tiptur (Manchenahalli Cross - 13°13\'21.0"N 76°30\'33.3"E)', label: 'Tiptur (Manchenahalli Cross)', routeId: 6 },
-    { value: 'Tiptur', label: 'Tiptur', routeId: 6 }
+    { value: 'Tiptur', label: 'Tiptur', routeId: 6 },
+    { value: 'Siddharudha nagar', label: 'Siddharudha nagar (Old Town Bhadravathi)', routeId: 10 },
+    { value: 'Hosmane last circle', label: 'Hosmane last circle', routeId: 10 }
 ];
 
 const ALL_STATIONS = [
@@ -97,6 +130,8 @@ const ALL_STATIONS = [
     { value: 'Vidyanagar', label: 'Vidyanagar' },
     { value: 'Arenakoppa', label: 'Arenakoppa' },
     { value: 'Bhadravathi', label: 'Bhadravathi' },
+    { value: 'Siddharudha nagar', label: 'Siddharudha nagar (Old Town Bhadravathi)' },
+    { value: 'Hosmane last circle', label: 'Hosmane last circle' },
     { value: 'Tiptur (Manchenahalli Cross - 13°13\'21.0"N 76°30\'33.3"E)', label: 'Tiptur (Manchenahalli Cross)' },
     { value: 'PESITM Campus', label: 'PESITM Campus' }
 ];
@@ -166,6 +201,34 @@ const FALLBACK_ROUTE_STOPS = {
         { id: 114, stopName: 'Navule Bypass / Ring Road Junction', stopOrder: 14, latitude: 13.9511, longitude: 75.5350 },
         { id: 115, stopName: 'Kotegangoor Post', stopOrder: 15, latitude: 13.9575, longitude: 75.5195 },
         { id: 116, stopName: 'PESITM Campus Main Gate (Sagar Road)', stopOrder: 16, latitude: 13.9615, longitude: 75.5082 }
+    ],
+    10: [
+        { id: 1001, stopName: 'Siddharudha nagar', stopOrder: 1, latitude: 13.8442, longitude: 75.7095 },
+        { id: 1002, stopName: 'Kanchibaglu', stopOrder: 2, latitude: 13.8460, longitude: 75.7082 },
+        { id: 1003, stopName: 'Hosmane last circle', stopOrder: 3, latitude: 13.8555, longitude: 75.7010 },
+        { id: 1004, stopName: 'Hosmane tamil school', stopOrder: 4, latitude: 13.8542, longitude: 75.7022 },
+        { id: 1005, stopName: 'Hosmane bhovi colony(Temple)', stopOrder: 5, latitude: 13.8528, longitude: 75.7035 },
+        { id: 1006, stopName: 'Rangappa Circle', stopOrder: 6, latitude: 13.8511, longitude: 75.7047 },
+        { id: 1007, stopName: 'Madhavchari circle', stopOrder: 7, latitude: 13.8475, longitude: 75.7030 },
+        { id: 1008, stopName: 'Market', stopOrder: 8, latitude: 13.8452, longitude: 75.7016 },
+        { id: 1009, stopName: 'Halappa Circle', stopOrder: 9, latitude: 13.8431, longitude: 75.7003 },
+        { id: 1010, stopName: 'KSRTC bus stand', stopOrder: 10, latitude: 13.843588, longitude: 75.703185 },
+        { id: 1011, stopName: 'Hutta stop', stopOrder: 11, latitude: 13.845912, longitude: 75.6935 },
+        { id: 1012, stopName: 'Vidhyadhiraja (ITI)', stopOrder: 12, latitude: 13.849463, longitude: 75.683777 },
+        { id: 1013, stopName: 'kadada katte', stopOrder: 13, latitude: 13.854113, longitude: 75.681545 },
+        { id: 1014, stopName: 'Bilki cross', stopOrder: 14, latitude: 13.858428, longitude: 75.6755 },
+        { id: 1015, stopName: 'JD katte', stopOrder: 15, latitude: 13.867461, longitude: 75.671369 },
+        { id: 1016, stopName: 'Old JD katte', stopOrder: 16, latitude: 13.872445, longitude: 75.663357 },
+        { id: 1017, stopName: 'Dairy', stopOrder: 17, latitude: 13.881078, longitude: 75.656557 },
+        { id: 1018, stopName: 'Machenhalli (KEONICS)', stopOrder: 18, latitude: 13.885724, longitude: 75.647741 },
+        { id: 1019, stopName: 'Bidre (malnad hsptl)', stopOrder: 19, latitude: 13.887492, longitude: 75.644431 },
+        { id: 1020, stopName: 'Nidge', stopOrder: 20, latitude: 13.887234, longitude: 75.630026 },
+        { id: 1021, stopName: 'Jail road (sogane cross)', stopOrder: 21, latitude: 13.8925, longitude: 75.6255 },
+        { id: 1022, stopName: 'Malavagoppa Bakery', stopOrder: 22, latitude: 13.898626, longitude: 75.622033 },
+        { id: 1023, stopName: 'Malavagoppa temple', stopOrder: 23, latitude: 13.9022, longitude: 75.6165 },
+        { id: 1024, stopName: 'Sugar Factory', stopOrder: 24, latitude: 13.9075, longitude: 75.6095 },
+        { id: 1025, stopName: 'Harige', stopOrder: 25, latitude: 13.911178, longitude: 75.601753 },
+        { id: 1026, stopName: 'PESITM Campus Main Gate (Sagar Road)', stopOrder: 26, latitude: 13.9615, longitude: 75.5082 }
     ]
 };
 
@@ -189,26 +252,23 @@ function bootStudentDashboard() {
     }
 }
 
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bootStudentDashboard);
-} else {
-    // DOM already loaded - execute immediately!
-    bootStudentDashboard();
-}
-
 /**
- * Populate all stations in dropdown without destroying existing options
+ * Populate stations on either <select> or editable <input> combobox
  */
 function ensureDropdownStations(selectEl, defaultVal, placeholder) {
     if (!selectEl) return;
-    if (selectEl.options.length <= 1) {
-        selectEl.innerHTML = `<option value="" disabled>${placeholder}</option>`;
-        ALL_STATIONS.forEach(st => {
-            const opt = document.createElement('option');
-            opt.value = st.value;
-            opt.textContent = st.label;
-            selectEl.appendChild(opt);
-        });
+    if (selectEl.tagName === 'SELECT') {
+        if (selectEl.options.length <= 1) {
+            selectEl.innerHTML = `<option value="" disabled>${placeholder}</option>`;
+            ALL_STATIONS.forEach(st => {
+                const opt = document.createElement('option');
+                opt.value = st.value;
+                opt.textContent = st.label;
+                selectEl.appendChild(opt);
+            });
+        }
+    } else if (placeholder) {
+        selectEl.placeholder = placeholder;
     }
     if (defaultVal && !selectEl.value) {
         selectEl.value = defaultVal;
@@ -219,11 +279,17 @@ function ensureDropdownStations(selectEl, defaultVal, placeholder) {
  * Handle Direct Route Selection by Student (Requirement 4)
  * Allows students to choose an available route created by Admin
  */
-async function onStudentRouteSelect(routeId) {
+async function onStudentRouteSelect(routeId, isUserAction = true) {
     console.log('[TRANSITX] onStudentRouteSelect:', routeId);
     if (!routeId) return;
+    if (isUserAction) userManuallySelectedRoute = true;
     const rId = parseInt(routeId);
     currentRouteId = rId;
+    userSelectedTargetStop = false;
+    routeProgressState = {
+        routeId: rId, busId: null, direction: 'forward',
+        arrivedStopIds: new Set(), departedStopIds: new Set(), maxConfirmedPassedIdx: -1
+    };
 
     // 1. Locate Route Data from window.ALL_ROUTES or fetch from backend
     let routeData = null;
@@ -247,13 +313,38 @@ async function onStudentRouteSelect(routeId) {
     const routeName = routeData ? (routeData.routeName || routeData.name) : `Route ${rId}`;
     const startPoint = routeData ? (routeData.startingPoint || routeData.source || 'Starting Point') : 'Starting Point';
     const destination = routeData ? (routeData.destination || 'PESITM Campus') : 'PESITM Campus';
-    const busId = routeData && routeData.assignedBusId ? routeData.assignedBusId : (ROUTE_DIRECTORY[rId] ? ROUTE_DIRECTORY[rId].defaultBusId : rId);
-    const busNumber = routeData && routeData.assignedBusNumber ? routeData.assignedBusNumber : (routeData && routeData.busNumber ? routeData.busNumber : `Bus #${busId}`);
-    const busName = routeData && routeData.assignedBusName ? routeData.assignedBusName : 'College Express';
-    const driverName = routeData && routeData.assignedDriverName ? routeData.assignedDriverName : 'Assigned Driver';
-    const driverPhone = routeData && routeData.assignedDriverPhone ? routeData.assignedDriverPhone : '';
+
+    // Prefer an active trip bus on this route if one is running
+    const busSelect = document.getElementById('busSelect');
+    let activeBusOpt = null;
+    if (busSelect) {
+        for (let i = 0; i < busSelect.options.length; i++) {
+            const opt = busSelect.options[i];
+            if (parseInt(opt.getAttribute('data-route-id')) === rId && opt.getAttribute('data-active') === 'true') {
+                activeBusOpt = opt;
+                break;
+            }
+        }
+    }
+
+    const busId = activeBusOpt
+        ? parseInt(activeBusOpt.value)
+        : (routeData && routeData.assignedBusId ? routeData.assignedBusId : (ROUTE_DIRECTORY[rId] ? ROUTE_DIRECTORY[rId].defaultBusId : rId));
+    const busNumber = activeBusOpt
+        ? (activeBusOpt.getAttribute('data-number') || `Bus #${busId}`)
+        : (routeData && routeData.assignedBusNumber ? routeData.assignedBusNumber : (routeData && routeData.busNumber ? routeData.busNumber : `Bus #${busId}`));
+    const busName = activeBusOpt
+        ? (activeBusOpt.getAttribute('data-name') || 'College Express')
+        : (routeData && routeData.assignedBusName ? routeData.assignedBusName : 'College Express');
+    const driverName = (activeBusOpt && activeBusOpt.getAttribute('data-driver-name') && activeBusOpt.getAttribute('data-driver-name') !== 'Not Assigned')
+        ? activeBusOpt.getAttribute('data-driver-name')
+        : (routeData && routeData.assignedDriverName ? routeData.assignedDriverName : 'Not Assigned');
+    const driverPhone = (activeBusOpt && activeBusOpt.getAttribute('data-driver-phone') && activeBusOpt.getAttribute('data-driver-phone') !== 'N/A')
+        ? activeBusOpt.getAttribute('data-driver-phone')
+        : (routeData && routeData.assignedDriverPhone ? routeData.assignedDriverPhone : '');
     const departureTime = routeData && routeData.departureTime ? routeData.departureTime : '08:00 AM';
     const arrivalTime = routeData && routeData.estimatedArrivalTime ? routeData.estimatedArrivalTime : '09:00 AM';
+    const isActiveTrip = activeBusOpt != null;
 
     currentBusId = busId;
 
@@ -264,16 +355,20 @@ async function onStudentRouteSelect(routeId) {
     const dispDName = document.getElementById('dispDriverName');
     const dispDPhone = document.getElementById('dispDriverPhone');
     const dispDPhoneLink = document.getElementById('dispDriverPhoneLink');
+    const statusBadge = document.getElementById('busTripStatusBadge');
 
     if (dispBusNum) dispBusNum.innerText = busNumber;
     if (dispBName) dispBName.innerText = busName;
     if (dispRName) dispRName.innerText = routeName;
     if (dispDName) dispDName.innerText = driverName;
-    if (dispDPhone) dispDPhone.innerText = driverPhone || 'Available on duty';
-    if (dispDPhoneLink && driverPhone) dispDPhoneLink.href = `tel:${driverPhone}`;
+    if (dispDPhone) dispDPhone.innerText = driverPhone || (driverName !== 'Not Assigned' ? 'Available on duty' : 'N/A');
+    if (dispDPhoneLink) dispDPhoneLink.href = driverPhone ? `tel:${driverPhone}` : '#';
+    if (statusBadge) {
+        statusBadge.className = isActiveTrip ? 'badge badge-success pulse-badge' : 'badge badge-secondary';
+        statusBadge.innerText = isActiveTrip ? 'Active On-Trip' : 'Inactive / Idle';
+    }
 
     // Update underlying busSelect
-    const busSelect = document.getElementById('busSelect');
     if (busSelect) {
         busSelect.value = String(busId);
     }
@@ -308,27 +403,17 @@ async function onStudentRouteSelect(routeId) {
         currentDirection = 'forward';
     }
 
-    // 4. Update Boarding Point Dropdown (#boardingPointSelect) with ONLY this route's stops
-    const boardingSelect = document.getElementById('boardingPointSelect');
-    if (boardingSelect && stops && stops.length > 0) {
-        boardingSelect.innerHTML = '<option value="" disabled>-- Select Your Boarding Stop --</option>';
-        stops.forEach((s, idx) => {
-            const opt = document.createElement('option');
-            opt.value = s.stopName || s.stop_name;
-            opt.dataset.stopId = s.id;
-            opt.innerText = `Stop #${s.displayOrder || (idx + 1)}: ${s.stopName || s.stop_name}`;
-            boardingSelect.appendChild(opt);
-        });
-        boardingSelect.selectedIndex = 1;
-        selectedBoardingPoint = boardingSelect.value;
-    }
+    // 4. Populate BOTH Starting Location (#boardingPointSelect) & Destination (#destinationSelect)
+    const defaultStartName = (stops && stops.length > 0) ? (stops[0].stopName || stops[0].stop_name) : startPoint;
+    const defaultDestName = (stops && stops.length > 0) ? (stops[stops.length - 1].stopName || stops[stops.length - 1].stop_name) : destination;
 
-    // Update Destination Dropdown
+    const boardingSelect = document.getElementById('boardingPointSelect');
+    populateRouteStopSelect(boardingSelect, stops, '-- Select Starting Location --', defaultStartName);
+    selectedBoardingPoint = boardingSelect ? boardingSelect.value : defaultStartName;
+
     const destSelect = document.getElementById('destinationSelect');
-    if (destSelect) {
-        destSelect.innerHTML = `<option value="${escapeHtml(destination)}" selected>${escapeHtml(destination)}</option>`;
-        selectedDestination = destination;
-    }
+    populateRouteStopSelect(destSelect, stops, '-- Select Destination --', defaultDestName);
+    selectedDestination = destSelect ? destSelect.value : defaultDestName;
 
     // 5. Update Route Confirmation Box
     const confirmBox = document.getElementById('routeConfirmationBox');
@@ -358,12 +443,13 @@ async function onStudentRouteSelect(routeId) {
         renderRouteStopsTimeline(stops);
         populateStopDropdown(stops);
         populateAlarmStopDropdown(stops);
+        renderAllRoutesOverviewOnStudentMap();
         renderRouteStops(stops);
         renderRoutePolyline(stops);
 
-        // Select the first stop (or boarding stop) for ETA calculation
+        // Default ETA preview until live GPS determines upcoming approaching stop
         const firstStopId = stops[0].id;
-        selectStopForEta(firstStopId);
+        selectStopForEta(firstStopId, false);
     }
 
     // 7. Start live GPS polling
@@ -383,14 +469,156 @@ window.onStudentRouteSelect = onStudentRouteSelect;
 /**
  * Initialize Destination-Based Route Selector with intelligent defaults
  */
-function initDestinationRouteSelector() {
+async function refreshLiveBusDirectory() {
+    try {
+        const resp = await fetch('/api/buses');
+        const data = await resp.json();
+        if (!data || !data.success || !Array.isArray(data.buses)) return [];
+
+        window.ALL_BUSES = data.buses;
+        const busSelect = document.getElementById('busSelect');
+        if (busSelect) {
+            data.buses.forEach(b => {
+                let opt = null;
+                for (let i = 0; i < busSelect.options.length; i++) {
+                    if (parseInt(busSelect.options[i].value) === b.id) {
+                        opt = busSelect.options[i];
+                        break;
+                    }
+                }
+                if (opt) {
+                    const isAct = b.activeTripId != null;
+                    opt.setAttribute('data-active', isAct ? 'true' : 'false');
+                    opt.setAttribute('data-route-id', b.activeRouteId != null ? String(b.activeRouteId) : (b.assignedRouteId != null ? String(b.assignedRouteId) : ''));
+                    opt.setAttribute('data-route-name', b.activeRouteName || b.assignedRouteName || 'Not on active trip');
+                    opt.setAttribute('data-driver-name', b.activeDriverName || 'Not Assigned');
+                    opt.setAttribute('data-driver-phone', b.activeDriverPhone || 'N/A');
+                    opt.textContent = `${b.busNumber} - ${b.busName}${isAct ? ' (Active On-Trip)' : ' (Idle)'}`;
+                }
+            });
+        }
+
+        // If Student hasn't manually locked onto another active trip, automatically switch onto a newly-started active bus!
+        const activeBus = data.buses.find(b => b.activeTripId != null && b.activeRouteId != null);
+        if (activeBus) {
+            const currOpt = busSelect ? Array.from(busSelect.options).find(o => parseInt(o.value) === currentBusId) : null;
+            const currentIsActive = currOpt && currOpt.getAttribute('data-active') === 'true';
+            if ((!currentIsActive && !userManuallySelectedRoute) || (currentBusId === activeBus.id && currentRouteId !== activeBus.activeRouteId)) {
+                const routeSelect = document.getElementById('routeDropdownSelect');
+                if (routeSelect) routeSelect.value = String(activeBus.activeRouteId);
+                await onStudentRouteSelect(activeBus.activeRouteId, false);
+            }
+        }
+        return data.buses;
+    } catch (e) {
+        return [];
+    }
+}
+
+function startActiveFleetSync() {
+    if (!fleetSyncInterval) {
+        fleetSyncInterval = setInterval(refreshLiveBusDirectory, 6000);
+    }
+    if (window.FirebaseGpsSync && !allBusesUnsubscribe && typeof window.FirebaseGpsSync.subscribeAllBuses === 'function') {
+        window.FirebaseGpsSync.subscribeAllBuses((evt) => {
+            if (!evt) return;
+            const evtBusId = Number(evt.bus_id || evt.busId);
+            const evtRouteId = evt.route_id || evt.routeId;
+            if (!evtBusId || evt.trip_ended) {
+                refreshLiveBusDirectory();
+                return;
+            }
+            if (evtBusId !== currentBusId && !userManuallySelectedRoute && evtRouteId) {
+                const routeSelect = document.getElementById('routeDropdownSelect');
+                if (routeSelect) routeSelect.value = String(evtRouteId);
+                onStudentRouteSelect(evtRouteId, false);
+            }
+        }).then(unsub => {
+            allBusesUnsubscribe = unsub;
+        });
+    }
+}
+
+async function loadCatalogStopsDirectory() {
+    const mapByNorm = new Map();
+    const upsert = (name, lat, lon, routeTag) => {
+        if (!name || !String(name).trim()) return;
+        const clean = String(name).trim();
+        const norm = clean.toLowerCase();
+        const existing = mapByNorm.get(norm);
+        const nLat = lat != null ? parseFloat(lat) : null;
+        const nLon = lon != null ? parseFloat(lon) : null;
+        if (!existing) {
+            mapByNorm.set(norm, {
+                stopName: clean,
+                latitude: Number.isFinite(nLat) ? nLat : null,
+                longitude: Number.isFinite(nLon) ? nLon : null,
+                subtitle: routeTag || 'Database Stop'
+            });
+        } else {
+            if (existing.latitude == null && Number.isFinite(nLat)) existing.latitude = nLat;
+            if (existing.longitude == null && Number.isFinite(nLon)) existing.longitude = nLon;
+        }
+    };
+
+    try {
+        const resp = await fetch('/api/stops/catalog?q=');
+        const data = await resp.json();
+        if (data && data.success && Array.isArray(data.stops)) {
+            data.stops.forEach(s => upsert(s.stop_name || s.stopName, s.latitude, s.longitude, 'Saved Database Stop'));
+        }
+    } catch (e) {
+        console.warn('[Catalog stops notice]:', e);
+    }
+
+    if (Array.isArray(window.ALL_ROUTES)) {
+        window.ALL_ROUTES.forEach(rt => {
+            const rLabel = rt.routeName || `Route ${rt.id}`;
+            (rt.stops || []).forEach(s => upsert(s.stopName || s.stop_name, s.latitude, s.longitude, rLabel));
+        });
+    }
+    Object.values(FALLBACK_ROUTE_STOPS || {}).forEach(arr => {
+        (arr || []).forEach(s => upsert(s.stopName || s.stop_name, s.latitude, s.longitude, 'Route Stop'));
+    });
+
+    window.ALL_CATALOG_STOPS = Array.from(mapByNorm.values());
+    return window.ALL_CATALOG_STOPS;
+}
+
+async function initDestinationRouteSelector() {
     const routeSelect = document.getElementById('routeDropdownSelect');
+    const busSelect = document.getElementById('busSelect');
+
+    loadCatalogStopsDirectory();
+    startActiveFleetSync();
+    await refreshLiveBusDirectory();
+
     if (routeSelect && window.ALL_ROUTES && window.ALL_ROUTES.length > 0) {
-        // Auto-select Route 6 if available (or Route 1)
-        const defaultRoute = window.ALL_ROUTES.find(r => r.id === 6) || window.ALL_ROUTES[0];
+        // 1. Prefer any route that currently has an active trip running
+        let activeRouteId = null;
+        if (busSelect) {
+            for (let i = 0; i < busSelect.options.length; i++) {
+                const opt = busSelect.options[i];
+                if (opt.getAttribute('data-active') === 'true') {
+                    const rId = parseInt(opt.getAttribute('data-route-id'));
+                    if (!isNaN(rId)) {
+                        activeRouteId = rId;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 2. Otherwise prefer a route that already has an assigned driver + bus (e.g. Route-10 Old town -> KA-14-PES-101)
+        const assignedRoute = window.ALL_ROUTES.find(r => r.assignedDriverId != null && r.assignedBusId != null);
+        const defaultRoute = (activeRouteId != null ? window.ALL_ROUTES.find(r => r.id === activeRouteId) : null)
+            || assignedRoute
+            || window.ALL_ROUTES.find(r => r.id === 10)
+            || window.ALL_ROUTES.find(r => r.id === 6)
+            || window.ALL_ROUTES[0];
         if (defaultRoute) {
             routeSelect.value = String(defaultRoute.id);
-            onStudentRouteSelect(defaultRoute.id);
+            await onStudentRouteSelect(defaultRoute.id, false);
             return;
         }
     }
@@ -416,10 +644,43 @@ function initDestinationRouteSelector() {
 }
 
 /**
- * Helper to ensure an option exists inside a select element
+ * Helper to populate a stop selector (supports both <select> and searchable <input> combobox)
+ */
+function populateRouteStopSelect(selectEl, stops, placeholderText, selectedValue) {
+    if (!selectEl) return;
+    if (selectEl.tagName === 'SELECT') {
+        selectEl.innerHTML = `<option value="">${escapeHtml(placeholderText)}</option>`;
+        if (stops && stops.length > 0) {
+            stops.forEach((s, idx) => {
+                const opt = document.createElement('option');
+                const name = s.stopName || s.stop_name;
+                opt.value = name;
+                opt.dataset.stopId = s.id;
+                opt.innerText = `Stop #${s.displayOrder || (idx + 1)}: ${name}`;
+                selectEl.appendChild(opt);
+            });
+        }
+        if (selectedValue) {
+            ensureOptionExists(selectEl, selectedValue, selectedValue);
+            selectEl.value = selectedValue;
+        } else {
+            selectEl.value = '';
+        }
+    } else {
+        window.ROUTE_STOP_OPTIONS[selectEl.id] = Array.isArray(stops) ? stops : [];
+        if (placeholderText) selectEl.placeholder = placeholderText.replace(/^--\s*|\s*--$/g, '');
+        selectEl.value = selectedValue || '';
+    }
+}
+
+/**
+ * Helper to ensure an option exists inside a select element (no-op on text input)
  */
 function ensureOptionExists(selectEl, value, text, stopId) {
     if (!selectEl) return null;
+    if (selectEl.tagName !== 'SELECT') {
+        return { value };
+    }
     for (let i = 0; i < selectEl.options.length; i++) {
         if (selectEl.options[i].value === value) {
             return selectEl.options[i];
@@ -433,60 +694,125 @@ function ensureOptionExists(selectEl, value, text, stopId) {
     return opt;
 }
 
+function applyStudentJourneyDirection(startName, destName) {
+    const forwardStops = window.activeRouteStopsForward && window.activeRouteStopsForward.length > 0
+        ? window.activeRouteStopsForward
+        : currentRouteStops;
+    if (!forwardStops || forwardStops.length === 0) return;
+
+    const rId = currentRouteId || 10;
+    const routeObj = (window.ALL_ROUTES && window.ALL_ROUTES.length > 0)
+        ? window.ALL_ROUTES.find(r => r.id === rId)
+        : null;
+    const rName = routeObj ? (routeObj.routeName || `Route ${rId}`) : (currentResolvedRoute ? currentResolvedRoute.routeName : `Route ${rId}`);
+    const busNum = (routeObj && routeObj.assignedBusNumber) ? routeObj.assignedBusNumber : (currentResolvedRoute ? (currentResolvedRoute.busNumber || `Bus #${rId}`) : `Bus #${rId}`);
+
+    const idxStart = forwardStops.findIndex(s => (s.stopName || s.stop_name) === startName);
+    const idxDest = forwardStops.findIndex(s => (s.stopName || s.stop_name) === destName);
+
+    const isReverse = (idxStart >= 0 && idxDest >= 0 && idxStart > idxDest) ||
+                      (idxStart === forwardStops.length - 1 && destName && destName !== startName);
+
+    currentDirection = isReverse ? 'reverse' : 'forward';
+
+    const confirmBox = document.getElementById('routeConfirmationBox');
+    const confirmSubtitle = document.getElementById('routeConfirmSubtitle');
+    const directionBadge = document.getElementById('routeDirectionBadge');
+
+    if (isReverse) {
+        const returnStops = JSON.parse(JSON.stringify(forwardStops)).reverse();
+        returnStops.forEach((s, idx) => { s.displayOrder = idx + 1; });
+        currentRouteStops = returnStops;
+        window.currentRouteStops = returnStops;
+
+        if (confirmBox) confirmBox.style.display = 'flex';
+        if (confirmSubtitle) confirmSubtitle.innerText = `${rName} [Bus: ${busNum}] (Return Journey)`;
+        if (directionBadge) {
+            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-left-long"></i> Towards ${destName || 'Drop-off Stop'} (Return Journey)`;
+            directionBadge.style.background = '#fef3c7';
+            directionBadge.style.color = '#92400e';
+            directionBadge.style.borderColor = '#fde68a';
+        }
+        renderTransitStationTimeline(returnStops, `${rName} (Return Journey)`);
+        renderRouteStopsTimeline(returnStops);
+        renderRouteStops(returnStops);
+        renderRoutePolyline(returnStops);
+    } else {
+        const orderedStops = JSON.parse(JSON.stringify(forwardStops));
+        orderedStops.forEach((s, idx) => { s.displayOrder = idx + 1; });
+        currentRouteStops = orderedStops;
+        window.currentRouteStops = orderedStops;
+
+        if (confirmBox) confirmBox.style.display = 'flex';
+        if (confirmSubtitle) confirmSubtitle.innerText = `${rName} [Bus: ${busNum}]`;
+        if (directionBadge) {
+            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-right-long"></i> Towards ${destName || 'Campus'}`;
+            directionBadge.style.background = '#ecfdf5';
+            directionBadge.style.color = '#047857';
+            directionBadge.style.borderColor = '#a7f3d0';
+        }
+        renderTransitStationTimeline(orderedStops, rName);
+        renderRouteStopsTimeline(orderedStops);
+        renderRouteStops(orderedStops);
+        renderRoutePolyline(orderedStops);
+    }
+}
+
 /**
- * Handle Destination Selection Change (Field A: To)
+ * Handle Destination Selection Change (Field B: Destination)
  */
 function onDestinationChange(dest) {
     selectedDestination = dest;
     const destSelect = document.getElementById('destinationSelect');
+    const boardingSelect = document.getElementById('boardingPointSelect');
     if (destSelect && destSelect.value !== dest) {
         destSelect.value = dest;
     }
-    // If in return journey (Campus -> Town), dest is the student's chosen drop-off stop
-    if (currentDirection === 'reverse') {
-        const selectedOpt = destSelect ? destSelect.options[destSelect.selectedIndex] : null;
-        if (selectedOpt && selectedOpt.dataset && selectedOpt.dataset.stopId) {
-            selectStopForEta(parseInt(selectedOpt.dataset.stopId));
-        } else if (currentRouteStops && currentRouteStops.length > 0) {
-            const match = currentRouteStops.find(s => (s.stopName || s.stop_name) === dest);
-            if (match) selectStopForEta(match.id);
-        }
-        const directionBadge = document.getElementById('routeDirectionBadge');
-        if (directionBadge) {
-            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-left-long"></i> Towards ${dest} (Return Journey)`;
-        }
-    } else {
-        checkAndResolveRoute();
+
+    const fromVal = boardingSelect ? boardingSelect.value : selectedBoardingPoint;
+    const prevRouteId = currentRouteId;
+    checkAndResolveRoute();
+    const resolvedRouteId = currentResolvedRoute ? currentResolvedRoute.routeId : prevRouteId;
+
+    if (resolvedRouteId && resolvedRouteId !== prevRouteId) {
+        trackSelectedRouteBus();
+        return;
+    }
+
+    if (currentRouteStops && currentRouteStops.length > 0 && dest) {
+        applyStudentJourneyDirection(fromVal, dest);
+        const targetStop = currentRouteStops.find(s => (s.stopName || s.stop_name) === dest);
+        if (targetStop) selectStopForEta(targetStop.id);
     }
     trackSelectedRouteBus();
 }
 
 /**
- * Handle Boarding Point Selection Change (Field B: From)
+ * Handle Starting Location Selection Change (Field A: Starting Location)
  */
 function onBoardingPointChange(point) {
     selectedBoardingPoint = point;
-    const boardingSelect = document.getElementById('boardingPointSelect');
-    if (boardingSelect) {
-        const selectedOpt = boardingSelect.options[boardingSelect.selectedIndex];
-        if (selectedOpt && selectedOpt.dataset && selectedOpt.dataset.stopId) {
-            const stopId = parseInt(selectedOpt.dataset.stopId);
-            selectStopForEta(stopId);
-        } else if (currentRouteStops && currentRouteStops.length > 0) {
-            const match = currentRouteStops.find(s => (s.stopName || s.stop_name) === point);
-            if (match) {
-                selectStopForEta(match.id);
-            }
-        }
+    const destSelect = document.getElementById('destinationSelect');
+    const toVal = destSelect ? destSelect.value : selectedDestination;
+    const prevRouteId = currentRouteId;
+
+    checkAndResolveRoute();
+    const resolvedRouteId = currentResolvedRoute ? currentResolvedRoute.routeId : prevRouteId;
+    if (resolvedRouteId && resolvedRouteId !== prevRouteId) {
+        trackSelectedRouteBus();
+        return;
     }
-    showToast(`Selected Boarding Stop: ${point}`);
+
+    if (currentRouteStops && currentRouteStops.length > 0 && point) {
+        applyStudentJourneyDirection(point, toVal);
+        const match = currentRouteStops.find(s => (s.stopName || s.stop_name) === point);
+        if (match) selectStopForEta(match.id);
+    }
+    if (point) showToast(`Starting Location: ${point}`);
 }
 
 /**
- * Swap From and To locations (Where is My Train Style)
- * Supports bidirectional swapping:
- * Forward: Town / Stop ➔ PESITM Campus
- * Reverse: PESITM Campus ➔ Town / Stop (Return Journey)
+ * Swap Starting Location and Destination cleanly while keeping all stops selectable
  */
 function swapFromAndTo() {
     const destSelect = document.getElementById('destinationSelect');
@@ -499,198 +825,336 @@ function swapFromAndTo() {
         setTimeout(() => swapBtn.classList.remove('swap-spinning'), 400);
     }
 
-    const currentFrom = (boardingSelect.value || selectedBoardingPoint || '').trim();
-    const currentTo = (destSelect.value || selectedDestination || '').trim();
-
-    // Determine current route context
-    const rId = currentRouteId || 6;
-    const routeObj = (window.ALL_ROUTES && window.ALL_ROUTES.length > 0)
-        ? window.ALL_ROUTES.find(r => r.id === rId)
-        : null;
-
-    const rName = routeObj ? (routeObj.routeName || `Route ${rId}`) : (currentResolvedRoute ? currentResolvedRoute.routeName : `Route ${rId}`);
-    const busNum = (routeObj && routeObj.assignedBusNumber) ? routeObj.assignedBusNumber : (currentResolvedRoute ? (currentResolvedRoute.busNumber || 'Bus #6') : 'Bus #6');
-
-    // Retrieve active route stops list (prefer original forward list if saved)
-    let stops = window.activeRouteStopsForward && window.activeRouteStopsForward.length > 0
+    const forwardStops = window.activeRouteStopsForward && window.activeRouteStopsForward.length > 0
         ? window.activeRouteStopsForward
-        : (currentRouteStops && currentRouteStops.length > 0 ? currentRouteStops : null);
+        : currentRouteStops;
 
-    if (!window.activeRouteStopsForward && stops) {
-        window.activeRouteStopsForward = JSON.parse(JSON.stringify(stops));
+    const oldFrom = (boardingSelect.value || selectedBoardingPoint || '').trim();
+    const oldTo = (destSelect.value || selectedDestination || '').trim();
+
+    let newFrom = oldTo;
+    let newTo = oldFrom;
+    if (!newFrom && forwardStops && forwardStops.length > 0) {
+        newFrom = forwardStops[forwardStops.length - 1].stopName || forwardStops[forwardStops.length - 1].stop_name;
+    }
+    if (!newTo && forwardStops && forwardStops.length > 0) {
+        newTo = forwardStops[0].stopName || forwardStops[0].stop_name;
     }
 
-    // Toggle journey direction
-    currentDirection = (currentDirection === 'forward') ? 'reverse' : 'forward';
+    populateRouteStopSelect(boardingSelect, forwardStops, '-- Select Starting Location --', newFrom);
+    populateRouteStopSelect(destSelect, forwardStops, '-- Select Destination --', newTo);
 
-    const campusName = (routeObj && routeObj.destination)
-        ? routeObj.destination
-        : (currentTo.toLowerCase().includes('campus') ? currentTo : 'PESITM Campus, Sagar Road');
+    selectedBoardingPoint = boardingSelect.value;
+    window.selectedBoardingPoint = selectedBoardingPoint;
+    selectedDestination = destSelect.value;
+    window.selectedDestination = selectedDestination;
 
-    if (currentDirection === 'reverse') {
-        // ====================================================================
-        // RETURN JOURNEY: PESITM Campus ➔ Student Drop-off Stop
-        // ====================================================================
-        // 1. From (boardingPointSelect) becomes Campus
-        boardingSelect.innerHTML = `<option value="${escapeHtml(campusName)}" selected>${escapeHtml(campusName)}</option>`;
-        boardingSelect.value = campusName;
-        selectedBoardingPoint = campusName;
-        window.selectedBoardingPoint = campusName;
-
-        // 2. To (destinationSelect) gets list of stops on route
-        destSelect.innerHTML = '<option value="" disabled>-- Select Your Drop-off Stop --</option>';
-        if (stops && stops.length > 0) {
-            stops.forEach((s, idx) => {
-                const opt = document.createElement('option');
-                opt.value = s.stopName || s.stop_name;
-                opt.dataset.stopId = s.id;
-                opt.innerText = `Stop #${s.displayOrder || (idx + 1)}: ${s.stopName || s.stop_name}`;
-                destSelect.appendChild(opt);
-            });
-
-            // Match previous from-value if it was a stop, else default to first stop
-            let targetStop = stops.find(s => (s.stopName || s.stop_name) === currentFrom) || stops[0];
-            destSelect.value = targetStop.stopName || targetStop.stop_name;
-            selectedDestination = destSelect.value;
-            window.selectedDestination = selectedDestination;
-        } else {
-            ensureOptionExists(destSelect, currentFrom, currentFrom);
-            destSelect.value = currentFrom;
-            selectedDestination = currentFrom;
-            window.selectedDestination = currentFrom;
-        }
-
-        // 3. Update route confirmation banner
-        const confirmBox = document.getElementById('routeConfirmationBox');
-        const confirmSubtitle = document.getElementById('routeConfirmSubtitle');
-        const directionBadge = document.getElementById('routeDirectionBadge');
-        if (confirmBox) confirmBox.style.display = 'flex';
-        if (confirmSubtitle) confirmSubtitle.innerText = `${rName} [Bus: ${busNum}] (Return Journey)`;
-        if (directionBadge) {
-            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-left-long"></i> Towards ${selectedDestination} (Return Journey)`;
-            directionBadge.style.background = '#fef3c7';
-            directionBadge.style.color = '#92400e';
-            directionBadge.style.borderColor = '#fde68a';
-        }
-
-        // 4. Reverse Timeline to show journey departing from Campus in the evening
-        if (stops && stops.length > 0) {
-            const returnStops = JSON.parse(JSON.stringify(stops)).reverse();
-            returnStops.forEach((s, idx) => {
-                s.displayOrder = idx + 1;
-            });
-            currentRouteStops = returnStops;
-            window.currentRouteStops = returnStops;
-
-            renderTransitStationTimeline(returnStops, `${rName} (Return Journey to Town)`);
-            renderRouteStopsTimeline(returnStops);
-            renderRouteStops(returnStops);
-            renderRoutePolyline(returnStops);
-
-            const selectedOpt = destSelect.options[destSelect.selectedIndex];
-            if (selectedOpt && selectedOpt.dataset && selectedOpt.dataset.stopId) {
-                selectStopForEta(parseInt(selectedOpt.dataset.stopId));
-            } else {
-                selectStopForEta(returnStops[returnStops.length - 1].id);
-            }
-        }
-
-        showToast(`Swapped: Now heading from Campus ➔ ${selectedDestination}`);
-
-    } else {
-        // ====================================================================
-        // FORWARD JOURNEY: Student Boarding Stop ➔ PESITM Campus
-        // ====================================================================
-        // 1. From (boardingPointSelect) gets list of stops on route
-        boardingSelect.innerHTML = '<option value="" disabled>-- Select Your Boarding Stop --</option>';
-        if (stops && stops.length > 0) {
-            stops.forEach((s, idx) => {
-                const opt = document.createElement('option');
-                opt.value = s.stopName || s.stop_name;
-                opt.dataset.stopId = s.id;
-                opt.innerText = `Stop #${s.displayOrder || (idx + 1)}: ${s.stopName || s.stop_name}`;
-                boardingSelect.appendChild(opt);
-            });
-
-            // Match previous to-value if it was a stop, else default to first stop
-            let targetStop = stops.find(s => (s.stopName || s.stop_name) === currentTo) || stops[0];
-            boardingSelect.value = targetStop.stopName || targetStop.stop_name;
-            selectedBoardingPoint = boardingSelect.value;
-            window.selectedBoardingPoint = selectedBoardingPoint;
-        } else {
-            ensureOptionExists(boardingSelect, currentTo, currentTo);
-            boardingSelect.value = currentTo;
-            selectedBoardingPoint = currentTo;
-            window.selectedBoardingPoint = currentTo;
-        }
-
-        // 2. To (destinationSelect) becomes Campus
-        destSelect.innerHTML = `<option value="${escapeHtml(campusName)}" selected>${escapeHtml(campusName)}</option>`;
-        destSelect.value = campusName;
-        selectedDestination = campusName;
-        window.selectedDestination = campusName;
-
-        // 3. Update route confirmation banner
-        const confirmBox = document.getElementById('routeConfirmationBox');
-        const confirmSubtitle = document.getElementById('routeConfirmSubtitle');
-        const directionBadge = document.getElementById('routeDirectionBadge');
-        if (confirmBox) confirmBox.style.display = 'flex';
-        if (confirmSubtitle) confirmSubtitle.innerText = `${rName} [Bus: ${busNum}]`;
-        if (directionBadge) {
-            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-right-long"></i> Towards ${campusName}`;
-            directionBadge.style.background = '#ecfdf5';
-            directionBadge.style.color = '#047857';
-            directionBadge.style.borderColor = '#a7f3d0';
-        }
-
-        // 4. Restore Forward Timeline (Stop ➔ Campus)
-        if (stops && stops.length > 0) {
-            stops.forEach((s, idx) => {
-                s.displayOrder = idx + 1;
-            });
-            currentRouteStops = stops;
-            window.currentRouteStops = stops;
-
-            renderTransitStationTimeline(stops, rName);
-            renderRouteStopsTimeline(stops);
-            renderRouteStops(stops);
-            renderRoutePolyline(stops);
-
-            const selectedOpt = boardingSelect.options[boardingSelect.selectedIndex];
-            if (selectedOpt && selectedOpt.dataset && selectedOpt.dataset.stopId) {
-                selectStopForEta(parseInt(selectedOpt.dataset.stopId));
-            } else {
-                selectStopForEta(stops[0].id);
-            }
-        }
-
-        showToast(`Swapped: Now heading from ${selectedBoardingPoint} ➔ ${campusName}`);
-    }
-
+    showToast(`Swapped: ${selectedBoardingPoint || 'Start'} ➔ ${selectedDestination || 'Destination'}`);
     trackSelectedRouteBus();
 }
 
+function getComboboxRefs(kind) {
+    const isFrom = kind === 'from';
+    return {
+        kind,
+        isFrom,
+        input: document.getElementById(isFrom ? 'boardingPointSelect' : 'destinationSelect'),
+        dropdown: document.getElementById(isFrom ? 'fromStopDropdown' : 'toStopDropdown')
+    };
+}
+
+function closeAllStopComboboxes() {
+    document.querySelectorAll('.wmt-stop-dropdown.open').forEach(el => el.classList.remove('open'));
+}
+
+function openStopCombobox(kind) {
+    const otherKind = kind === 'from' ? 'to' : 'from';
+    const otherRefs = getComboboxRefs(otherKind);
+    if (otherRefs.dropdown) otherRefs.dropdown.classList.remove('open');
+
+    const { input, dropdown } = getComboboxRefs(kind);
+    if (!input || !dropdown) return;
+    if (!window.ALL_CATALOG_STOPS || window.ALL_CATALOG_STOPS.length === 0) {
+        loadCatalogStopsDirectory().then(() => renderStopComboboxOptions(kind, ''));
+    }
+    // Show full stop list cleanly on initial focus/click, or filter by current typed text if empty/active
+    renderStopComboboxOptions(kind, comboboxSuppressFilterOnce[kind] ? '' : (input.value || '').trim());
+    comboboxSuppressFilterOnce[kind] = false;
+    dropdown.classList.add('open');
+}
+
+function toggleStopCombobox(kind) {
+    const { input, dropdown } = getComboboxRefs(kind);
+    if (!input || !dropdown) return;
+    if (dropdown.classList.contains('open')) {
+        dropdown.classList.remove('open');
+    } else {
+        comboboxSuppressFilterOnce[kind] = true;
+        input.focus();
+        openStopCombobox(kind);
+    }
+}
+
+function renderStopComboboxOptions(kind, rawQuery) {
+    const { input, dropdown } = getComboboxRefs(kind);
+    if (!input || !dropdown) return;
+
+    const query = (rawQuery || '').trim();
+    const qLower = query.toLowerCase();
+    const routeStops = Array.isArray(window.ROUTE_STOP_OPTIONS[input.id]) && window.ROUTE_STOP_OPTIONS[input.id].length > 0
+        ? window.ROUTE_STOP_OPTIONS[input.id]
+        : (currentRouteStops || []);
+
+    const seenNorm = new Set();
+    const routeMatches = [];
+    const catalogMatches = [];
+
+    routeStops.forEach((s, idx) => {
+        const name = (s.stopName || s.stop_name || '').trim();
+        if (!name) return;
+        const norm = name.toLowerCase();
+        if (qLower && !norm.includes(qLower)) return;
+        if (seenNorm.has(norm)) return;
+        seenNorm.add(norm);
+        routeMatches.push({
+            stopName: name,
+            latitude: s.latitude != null ? parseFloat(s.latitude) : null,
+            longitude: s.longitude != null ? parseFloat(s.longitude) : null,
+            badge: `Stop #${s.displayOrder || (idx + 1)}`,
+            source: 'route'
+        });
+    });
+
+    const catalogList = Array.isArray(window.ALL_CATALOG_STOPS) ? window.ALL_CATALOG_STOPS : [];
+    catalogList.forEach(s => {
+        const name = (s.stopName || '').trim();
+        if (!name) return;
+        const norm = name.toLowerCase();
+        if (seenNorm.has(norm)) return;
+        if (qLower && !norm.includes(qLower)) return;
+        seenNorm.add(norm);
+        catalogMatches.push({
+            stopName: name,
+            latitude: s.latitude,
+            longitude: s.longitude,
+            badge: s.subtitle || 'DB Stop',
+            source: 'catalog'
+        });
+    });
+
+    const geoMatches = (comboboxGeoResults[kind] || []).filter(g => g.stop_name && !seenNorm.has(g.stop_name.trim().toLowerCase()));
+    const exactMatchExists = qLower && seenNorm.has(qLower);
+
+    let html = '';
+    if (routeMatches.length > 0) {
+        html += `<div class="wmt-stop-group-hdr">Current Route Stops</div>`;
+        routeMatches.forEach(item => {
+            html += buildStopOptHtml(kind, item.stopName, item.badge, item.latitude, item.longitude, false);
+        });
+    }
+    if (catalogMatches.length > 0) {
+        html += `<div class="wmt-stop-group-hdr">All Database Stops (${catalogMatches.length})</div>`;
+        catalogMatches.slice(0, 60).forEach(item => {
+            html += buildStopOptHtml(kind, item.stopName, item.badge, item.latitude, item.longitude, false);
+        });
+    }
+    if (geoMatches.length > 0) {
+        html += `<div class="wmt-stop-group-hdr">Map Place Matches (Select to Save to DB)</div>`;
+        geoMatches.forEach(item => {
+            html += buildStopOptHtml(kind, item.stop_name, item.subtitle || 'Save to DB', item.latitude, item.longitude, true);
+        });
+    }
+    if (query.length >= 2 && !exactMatchExists) {
+        html += `<div class="wmt-stop-group-hdr">Custom Location</div>`;
+        html += buildStopOptHtml(kind, query, '+ Add & save stop to database', null, null, true);
+    }
+    if (!html) {
+        html = `<div class="p-3 text-muted small text-center">Type any stop name or place to search &amp; save to database...</div>`;
+    }
+    dropdown.innerHTML = html;
+}
+
+function buildStopOptHtml(kind, name, badge, lat, lon, saveToDb) {
+    const esc = escapeHtml;
+    const latAttr = lat != null && Number.isFinite(Number(lat)) ? Number(lat) : '';
+    const lonAttr = lon != null && Number.isFinite(Number(lon)) ? Number(lon) : '';
+    const icon = saveToDb ? '<i class="fa-solid fa-plus-circle text-primary me-1"></i>' : '<i class="fa-solid fa-location-dot text-success me-1"></i>';
+    return `
+        <div class="wmt-stop-opt"
+             data-kind="${esc(kind)}"
+             data-name="${esc(name)}"
+             data-lat="${esc(String(latAttr))}"
+             data-lon="${esc(String(lonAttr))}"
+             data-save="${saveToDb ? 'true' : 'false'}"
+             onmousedown="event.preventDefault(); selectStopFromComboboxEl(this);">
+            <div>
+                <div class="wmt-stop-opt-title">${icon}${esc(name)}</div>
+                <div class="wmt-stop-opt-sub">${esc(badge || '')}</div>
+            </div>
+        </div>
+    `;
+}
+
+async function selectStopFromComboboxEl(el) {
+    if (!el) return;
+    const kind = el.dataset.kind;
+    const name = el.dataset.name || '';
+    const lat = el.dataset.lat ? parseFloat(el.dataset.lat) : null;
+    const lon = el.dataset.lon ? parseFloat(el.dataset.lon) : null;
+    const saveToDb = el.dataset.save === 'true';
+    await selectStopFromCombobox(kind, name, lat, lon, saveToDb);
+}
+
+async function selectStopFromCombobox(kind, name, lat, lon, saveToDb) {
+    const { input, dropdown } = getComboboxRefs(kind);
+    if (!input) return;
+
+    let finalName = (name || '').trim();
+    if (!finalName) return;
+
+    if (saveToDb) {
+        try {
+            const payload = { stop_name: finalName };
+            if (lat != null && Number.isFinite(lat) && lon != null && Number.isFinite(lon)) {
+                payload.latitude = lat;
+                payload.longitude = lon;
+            }
+            const resp = await fetch('/api/stops/custom', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                showToast((data && data.error) || 'Could not locate or save stop. Try selecting a suggested place.');
+                return;
+            }
+            finalName = data.stop_name || finalName;
+            if (!Array.isArray(window.ALL_CATALOG_STOPS)) window.ALL_CATALOG_STOPS = [];
+            if (!window.ALL_CATALOG_STOPS.some(s => (s.stopName || '').toLowerCase() === finalName.toLowerCase())) {
+                window.ALL_CATALOG_STOPS.unshift({
+                    stopName: finalName,
+                    latitude: data.latitude != null ? parseFloat(data.latitude) : lat,
+                    longitude: data.longitude != null ? parseFloat(data.longitude) : lon,
+                    subtitle: 'Saved Database Stop'
+                });
+            }
+            showToast(data.already_existed ? `Selected stop: ${finalName}` : `Saved "${finalName}" to stop database!`);
+        } catch (err) {
+            console.warn('[Save custom stop error]:', err);
+            showToast('Network error saving custom stop to database.');
+            return;
+        }
+    }
+
+    input.value = finalName;
+    if (dropdown) dropdown.classList.remove('open');
+    if (kind === 'from') {
+        onBoardingPointChange(finalName);
+    } else {
+        onDestinationChange(finalName);
+    }
+}
+
+function onStopComboboxInput(kind, value) {
+    const { dropdown } = getComboboxRefs(kind);
+    const trimmed = (value || '').trim();
+    if (kind === 'from') {
+        selectedBoardingPoint = trimmed;
+        window.selectedBoardingPoint = trimmed;
+    } else {
+        selectedDestination = trimmed;
+        window.selectedDestination = trimmed;
+    }
+
+    renderStopComboboxOptions(kind, trimmed);
+    if (dropdown) dropdown.classList.add('open');
+    checkAndResolveRoute();
+
+    if (comboboxSearchTimers[kind]) clearTimeout(comboboxSearchTimers[kind]);
+    if (trimmed.length < 2) {
+        comboboxGeoResults[kind] = [];
+        return;
+    }
+
+    comboboxSearchTimers[kind] = setTimeout(async () => {
+        try {
+            const resp = await fetch(`/api/geocode/search?q=${encodeURIComponent(trimmed)}`);
+            const data = await resp.json();
+            if (data && data.success && Array.isArray(data.places)) {
+                comboboxGeoResults[kind] = data.places;
+                const { input } = getComboboxRefs(kind);
+                if (input && (input.value || '').trim() === trimmed) {
+                    renderStopComboboxOptions(kind, trimmed);
+                }
+            }
+        } catch (e) {}
+    }, 320);
+}
+
+function onStopComboboxKeydown(event, kind) {
+    if (!event) return;
+    if (event.key === 'Escape') {
+        closeAllStopComboboxes();
+        return;
+    }
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        const { input } = getComboboxRefs(kind);
+        const val = input ? (input.value || '').trim() : '';
+        if (!val) return;
+        const catalogList = Array.isArray(window.ALL_CATALOG_STOPS) ? window.ALL_CATALOG_STOPS : [];
+        const exact = catalogList.find(s => (s.stopName || '').toLowerCase() === val.toLowerCase());
+        if (exact) {
+            selectStopFromCombobox(kind, exact.stopName, exact.latitude, exact.longitude, false);
+        } else {
+            const firstGeo = (comboboxGeoResults[kind] && comboboxGeoResults[kind].length > 0) ? comboboxGeoResults[kind][0] : null;
+            selectStopFromCombobox(kind, val, firstGeo ? firstGeo.latitude : null, firstGeo ? firstGeo.longitude : null, true);
+        }
+    }
+}
+
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.wmt-input-row')) {
+        closeAllStopComboboxes();
+    }
+});
+
+window.openStopCombobox = openStopCombobox;
+window.toggleStopCombobox = toggleStopCombobox;
+window.onStopComboboxInput = onStopComboboxInput;
+window.onStopComboboxKeydown = onStopComboboxKeydown;
+window.selectStopFromComboboxEl = selectStopFromComboboxEl;
+
 /**
- * Clear From Input
+ * Clear Starting Location Input
  */
 function clearFromInput() {
     const sel = document.getElementById('boardingPointSelect');
     if (sel) {
         sel.value = '';
         selectedBoardingPoint = '';
+        window.selectedBoardingPoint = '';
+        comboboxGeoResults.from = [];
         checkAndResolveRoute();
+        sel.focus();
+        openStopCombobox('from');
     }
 }
 
 /**
- * Clear To Input
+ * Clear Destination Input
  */
 function clearToInput() {
     const sel = document.getElementById('destinationSelect');
     if (sel) {
         sel.value = '';
         selectedDestination = '';
+        window.selectedDestination = '';
+        comboboxGeoResults.to = [];
         checkAndResolveRoute();
+        sel.focus();
+        openStopCombobox('to');
     }
 }
 
@@ -1067,6 +1531,12 @@ document.addEventListener('DOMContentLoaded', () => {
  * Automatic Route and Direction Resolution Logic
  * Matches any of the 5 routes in both Forward and Reverse directions
  */
+function isRouteStopMatch(stopName, queryLower) {
+    if (!stopName || !queryLower) return false;
+    const sn = stopName.trim().toLowerCase();
+    return sn === queryLower || sn.includes(queryLower) || (sn.length >= 4 && queryLower.includes(sn));
+}
+
 function checkAndResolveRoute() {
     const confirmBox = document.getElementById('routeConfirmationBox');
     const confirmSubtitle = document.getElementById('routeConfirmSubtitle');
@@ -1094,68 +1564,116 @@ function checkAndResolveRoute() {
 
     const fromLower = fromVal.toLowerCase();
     const toLower = toVal.toLowerCase();
-
-    let routeId = null;
-    let direction = 'forward';
-    let targetBusId = null;
-
-    if (toLower.includes('campus') || toLower.includes('pesit')) {
-        // Forward direction: External origin -> PESITM Campus
-        direction = 'forward';
-        if (fromLower.includes('tiptur') || fromLower.includes('manchen') || fromLower.includes('arsikere') || fromLower.includes('kadur') || fromLower.includes('birur') || fromLower.includes('tarikere')) routeId = 6;
-        else if (fromLower.includes('bhadra')) routeId = 5;
-        else if (fromLower.includes('arena') || fromLower.includes('koppa')) routeId = 4;
-        else if (fromLower.includes('vidya')) routeId = 3;
-        else if (fromLower.includes('railway') || fromLower.includes('station') || fromLower.includes('train')) routeId = 2;
-        else if (fromLower.includes('ksrtc') || fromLower.includes('bus stand') || fromLower.includes('stand')) routeId = 1;
-        else routeId = 1;
-    } else if (fromLower.includes('campus') || fromLower.includes('pesit')) {
-        // Reverse direction: PESITM Campus -> External destination
-        direction = 'reverse';
-        if (toLower.includes('tiptur') || toLower.includes('manchen') || toLower.includes('arsikere') || toLower.includes('kadur') || toLower.includes('birur') || toLower.includes('tarikere')) routeId = 6;
-        else if (toLower.includes('bhadra')) routeId = 5;
-        else if (toLower.includes('arena') || toLower.includes('koppa')) routeId = 4;
-        else if (toLower.includes('vidya')) routeId = 3;
-        else if (toLower.includes('railway') || toLower.includes('station') || toLower.includes('train')) routeId = 2;
-        else if (toLower.includes('ksrtc') || toLower.includes('bus stand') || toLower.includes('stand')) routeId = 1;
-        else routeId = 1;
-    } else {
-        // Between two external stops
-        if (fromLower.includes('tiptur') || toLower.includes('tiptur') || fromLower.includes('manchen') || toLower.includes('manchen') || fromLower.includes('arsikere') || toLower.includes('arsikere') || fromLower.includes('kadur') || toLower.includes('kadur')) routeId = 6;
-        else if (fromLower.includes('bhadra') || toLower.includes('bhadra')) routeId = 5;
-        else if (fromLower.includes('arena') || toLower.includes('arena')) routeId = 4;
-        else if (fromLower.includes('vidya') || toLower.includes('vidya')) routeId = 3;
-        else if (fromLower.includes('railway') || toLower.includes('railway')) routeId = 2;
-        else routeId = 1;
-        direction = 'forward';
-    }
-
-    if (!routeId) {
-        if (confirmBox) confirmBox.style.display = 'none';
-        if (btnTrack) btnTrack.disabled = true;
-        currentResolvedRoute = null;
-        window.currentResolvedRoute = null;
-        return;
-    }
-
-    const routeInfo = ROUTE_DIRECTORY[routeId] || ROUTE_DIRECTORY[1];
-
-    // Check if any bus currently has an active trip for this route
     const busSelect = document.getElementById('busSelect');
+
+    // Collect active trip map (routeId -> busOption)
+    const activeBusByRouteId = {};
     if (busSelect) {
         for (let i = 0; i < busSelect.options.length; i++) {
             const opt = busSelect.options[i];
-            const optRouteId = parseInt(opt.getAttribute('data-route-id'));
-            const isActive = opt.getAttribute('data-active') === 'true';
-            if (optRouteId === routeId && isActive) {
-                targetBusId = parseInt(opt.value);
-                break;
+            if (opt.getAttribute('data-active') === 'true') {
+                const rid = parseInt(opt.getAttribute('data-route-id'));
+                if (!isNaN(rid)) activeBusByRouteId[rid] = opt;
             }
         }
     }
-    // Fallback to designated default bus for this route
+
+    let bestRoute = null;
+    let bestScore = -1;
+    let bestDirection = (fromLower.includes('campus') || fromLower.includes('pesit')) ? 'reverse' : 'forward';
+
+    if (window.ALL_ROUTES && window.ALL_ROUTES.length > 0) {
+        for (const rt of window.ALL_ROUTES) {
+            const rStart = (rt.startingPoint || rt.source || '').trim().toLowerCase();
+            const rDest = (rt.destination || '').trim().toLowerCase();
+            const stops = rt.stops || [];
+
+            const idxFrom = stops.findIndex(st => isRouteStopMatch(st.stopName, fromLower));
+            const idxTo = stops.findIndex(st => isRouteStopMatch(st.stopName, toLower));
+            const exactStartFwd = rStart && (fromLower.includes(rStart) || rStart.includes(fromLower));
+            const exactDestFwd = rDest && (toLower.includes(rDest) || rDest.includes(toLower));
+            const exactStartRev = rDest && (fromLower.includes(rDest) || rDest.includes(fromLower));
+            const exactDestRev = rStart && (toLower.includes(rStart) || rStart.includes(toLower));
+
+            const matchesAny = (idxFrom >= 0) || (idxTo >= 0) || exactStartFwd || exactDestFwd || exactStartRev || exactDestRev;
+            if (!matchesAny) continue;
+
+            let score = 0;
+            if (idxFrom >= 0 && idxTo >= 0 && idxFrom !== idxTo) score += 1500;
+            else if (exactStartFwd && exactDestFwd) score += 1200;
+            else if (exactStartRev && exactDestRev) score += 1150;
+            else if (idxFrom >= 0 || idxTo >= 0) score += 200;
+            if (activeBusByRouteId[rt.id]) score += 400;
+            if (rt.assignedDriverId && rt.assignedBusId) score += 50;
+            if (rt.id === currentRouteId) score += 15;
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestRoute = rt;
+                if (idxFrom >= 0 && idxTo >= 0 && idxFrom !== idxTo) {
+                    bestDirection = idxFrom > idxTo ? 'reverse' : 'forward';
+                } else if (exactStartFwd && exactDestFwd) {
+                    bestDirection = 'forward';
+                } else if (exactStartRev && exactDestRev) {
+                    bestDirection = 'reverse';
+                } else {
+                    bestDirection = (fromLower.includes('campus') || fromLower.includes('pesit')) ? 'reverse' : 'forward';
+                }
+            }
+        }
+    }
+
+    // If custom typed location wasn't matched by name, match by saved coordinates to closest route stop
+    if (!bestRoute && Array.isArray(window.ALL_CATALOG_STOPS) && Array.isArray(window.ALL_ROUTES)) {
+        const lookupCoords = (nameLower) => window.ALL_CATALOG_STOPS.find(s => (s.stopName || '').toLowerCase() === nameLower && s.latitude != null && s.longitude != null);
+        const targetStop = lookupCoords(fromLower) || lookupCoords(toLower);
+        if (targetStop) {
+            let minKm = 15.0;
+            window.ALL_ROUTES.forEach(rt => {
+                (rt.stops || []).forEach(st => {
+                    if (st.latitude == null || st.longitude == null) return;
+                    const d = calculateHaversine(targetStop.latitude, targetStop.longitude, parseFloat(st.latitude), parseFloat(st.longitude));
+                    if (d < minKm) {
+                        minKm = d;
+                        bestRoute = rt;
+                    }
+                });
+            });
+        }
+    }
+
+    let routeId = bestRoute ? bestRoute.id : null;
+    let direction = bestDirection;
+
+    if (!routeId) {
+        const keyTarget = (direction === 'reverse') ? toLower : fromLower;
+        if (keyTarget.includes('siddharudha') || keyTarget.includes('kanchibag') || keyTarget.includes('hosmane') || keyTarget.includes('rangappa') || keyTarget.includes('madhavchari') || keyTarget.includes('halappa') || keyTarget.includes('kadada') || keyTarget.includes('bilki') || keyTarget.includes('jd katte') || keyTarget.includes('machenhalli') || keyTarget.includes('old town') || keyTarget.includes('malavagoppa') || keyTarget.includes('harige') || keyTarget.includes('sugar factory')) routeId = 10;
+        else if (keyTarget.includes('tiptur') || keyTarget.includes('manchen') || keyTarget.includes('arsikere') || keyTarget.includes('kadur') || keyTarget.includes('birur') || keyTarget.includes('tarikere')) routeId = 6;
+        else if (keyTarget.includes('bhadra')) routeId = 5;
+        else if (keyTarget.includes('arena') || keyTarget.includes('koppa')) routeId = 4;
+        else if (keyTarget.includes('vidya')) routeId = 3;
+        else if (keyTarget.includes('railway') || keyTarget.includes('station') || keyTarget.includes('train')) routeId = 2;
+        else routeId = 1;
+    }
+
+    const dbRoute = (window.ALL_ROUTES && window.ALL_ROUTES.length > 0) ? window.ALL_ROUTES.find(r => r.id === routeId) : null;
+    const routeInfo = (dbRoute ? {
+        id: dbRoute.id,
+        name: dbRoute.routeName,
+        shortName: dbRoute.routeName,
+        source: dbRoute.startingPoint || dbRoute.source,
+        destination: dbRoute.destination,
+        defaultBusId: dbRoute.assignedBusId || dbRoute.id
+    } : null) || ROUTE_DIRECTORY[routeId] || ROUTE_DIRECTORY[1];
+
+    let targetBusId = activeBusByRouteId[routeId] ? parseInt(activeBusByRouteId[routeId].value) : null;
     if (!targetBusId) {
-        targetBusId = routeInfo.defaultBusId;
+        targetBusId = (dbRoute && dbRoute.assignedBusId) ? dbRoute.assignedBusId : routeInfo.defaultBusId;
+    }
+
+    const routeSel = document.getElementById('routeDropdownSelect');
+    if (routeSel && routeSel.value !== String(routeId)) {
+        routeSel.value = String(routeId);
     }
 
     currentResolvedRoute = {
@@ -1172,13 +1690,19 @@ function checkAndResolveRoute() {
     // Show Green Confirmation Message
     if (confirmBox) confirmBox.style.display = 'flex';
     if (confirmSubtitle) {
-        confirmSubtitle.innerText = `Route ${routeId}: ${fromVal} ➔ ${toVal}`;
+        confirmSubtitle.innerText = `${routeInfo.name}: ${fromVal} ➔ ${toVal}`;
     }
     if (directionBadge) {
         if (direction === 'forward') {
-            directionBadge.innerHTML = '<i class="fa-solid fa-arrow-right-long"></i> Towards PESITM Campus';
+            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-right-long"></i> Towards ${toVal}`;
+            directionBadge.style.background = '#ecfdf5';
+            directionBadge.style.color = '#047857';
+            directionBadge.style.borderColor = '#a7f3d0';
         } else {
-            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-right-long"></i> Towards ${toVal} (Return Journey)`;
+            directionBadge.innerHTML = `<i class="fa-solid fa-arrow-left-long"></i> Towards ${toVal} (Return Journey)`;
+            directionBadge.style.background = '#fef3c7';
+            directionBadge.style.color = '#92400e';
+            directionBadge.style.borderColor = '#fde68a';
         }
     }
 
@@ -1212,6 +1736,34 @@ async function trackSelectedRouteBus() {
     }
 
     try {
+        closeAllStopComboboxes();
+        const ensureTypedSaved = async (val) => {
+            if (!val) return;
+            const list = Array.isArray(window.ALL_CATALOG_STOPS) ? window.ALL_CATALOG_STOPS : [];
+            const exists = list.some(s => (s.stopName || '').toLowerCase() === val.toLowerCase());
+            if (exists) return;
+            try {
+                const resp = await fetch('/api/stops/custom', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ stop_name: val })
+                });
+                const data = await resp.json();
+                if (resp.ok && data && data.success) {
+                    list.unshift({
+                        stopName: data.stop_name || val,
+                        latitude: data.latitude != null ? parseFloat(data.latitude) : null,
+                        longitude: data.longitude != null ? parseFloat(data.longitude) : null,
+                        subtitle: 'Saved Database Stop'
+                    });
+                    window.ALL_CATALOG_STOPS = list;
+                }
+            } catch (e) {}
+        };
+        await Promise.all([ensureTypedSaved(fromVal), ensureTypedSaved(toVal)]);
+
+        userManuallySelectedRoute = true;
+        await refreshLiveBusDirectory();
         // Always re-resolve route fresh from selected values
         checkAndResolveRoute();
 
@@ -1334,6 +1886,7 @@ async function loadRouteStopsWithDirection(routeId, busId, direction) {
         }
 
         // Render map elements safely
+        renderAllRoutesOverviewOnStudentMap();
         renderRouteStops(orderedStops);
         renderRoutePolyline(orderedStops);
     } else {
@@ -1342,8 +1895,83 @@ async function loadRouteStopsWithDirection(routeId, busId, direction) {
 }
 
 /**
- * Initialize Leaflet OpenStreetMap
+ * Initialize Leaflet OpenStreetMap + All Routes Overview Layer
  */
+let showAllRoutesOverview = true;
+let overviewRouteLayers = [];
+
+function renderAllRoutesOverviewOnStudentMap() {
+    if (!map || typeof L === 'undefined') return;
+    overviewRouteLayers.forEach(l => {
+        try { map.removeLayer(l); } catch (e) {}
+    });
+    overviewRouteLayers = [];
+
+    if (!showAllRoutesOverview) return;
+    const routes = window.ALL_ROUTES || [];
+    const colors = ['#0d9488', '#7c3aed', '#d97706', '#0284c7', '#be185d', '#4f46e5', '#059669'];
+
+    routes.forEach((rt, idx) => {
+        if (!rt || rt.id === currentRouteId) return; // Active route is drawn prominently by renderRoutePolyline/Stops
+        const stops = rt.stops || [];
+        if (stops.length === 0) return;
+
+        const color = colors[idx % colors.length];
+        const pts = stops
+            .filter(s => s.latitude != null && s.longitude != null)
+            .map(s => [parseFloat(s.latitude), parseFloat(s.longitude)]);
+
+        if (pts.length >= 2) {
+            const poly = L.polyline(pts, {
+                color: color,
+                weight: 3,
+                opacity: 0.45,
+                lineJoin: 'round'
+            }).addTo(map);
+            poly.bindTooltip(`<strong>${escapeHtml(rt.routeName)}</strong> (${stops.length} stops) — Click to switch`);
+            poly.on('click', () => {
+                const routeSelect = document.getElementById('routeDropdownSelect');
+                if (routeSelect) routeSelect.value = String(rt.id);
+                onStudentRouteSelect(rt.id);
+            });
+            overviewRouteLayers.push(poly);
+        }
+
+        stops.forEach((st, sIdx) => {
+            const lat = parseFloat(st.latitude), lon = parseFloat(st.longitude);
+            if (isNaN(lat) || isNaN(lon)) return;
+            const dot = L.circleMarker([lat, lon], {
+                radius: 4,
+                color: color,
+                fillColor: '#ffffff',
+                fillOpacity: 0.9,
+                weight: 2
+            }).addTo(map);
+            dot.bindTooltip(`${escapeHtml(rt.routeName)} • #${st.stopOrder || (sIdx + 1)} ${escapeHtml(st.stopName)}`);
+            dot.on('click', () => {
+                const routeSelect = document.getElementById('routeDropdownSelect');
+                if (routeSelect) routeSelect.value = String(rt.id);
+                onStudentRouteSelect(rt.id);
+            });
+            overviewRouteLayers.push(dot);
+        });
+    });
+}
+window.renderAllRoutesOverviewOnStudentMap = renderAllRoutesOverviewOnStudentMap;
+
+function toggleAllRoutesOnStudentMap() {
+    showAllRoutesOverview = !showAllRoutesOverview;
+    const lbl = document.getElementById('lblAllRoutesMap');
+    if (lbl) lbl.innerText = showAllRoutesOverview ? 'All Routes: ON' : 'All Routes: OFF';
+    renderAllRoutesOverviewOnStudentMap();
+    if (showAllRoutesOverview) {
+        showToast('Showing all college routes and stops on map');
+    } else {
+        showToast('Showing active route only');
+    }
+}
+window.toggleAllRoutesOnStudentMap = toggleAllRoutesOnStudentMap;
+
 function initLeafletMap() {
     if (typeof L === 'undefined' || !document.getElementById('busMap')) {
         console.warn('[TRANSITX] Leaflet library or busMap container not ready');
@@ -1367,8 +1995,9 @@ function initLeafletMap() {
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | PESITM Shivamogga'
         }).addTo(map);
 
-        // Initial bus marker setup
-        createBusMarker(PESIT_DEFAULT_COORDS);
+        // Render all routes overview layer
+        renderAllRoutesOverviewOnStudentMap();
+        // Do not place busMarker at hardcoded PESIT_DEFAULT_COORDS; wait for live driver GPS
     } catch (e) {
         console.warn('[TRANSITX] Leaflet map init error:', e);
     }
@@ -1403,8 +2032,22 @@ function createBusMarker(latLng) {
 function onBusChange(busId) {
     if (!busId) return;
 
+    userManuallySelectedRoute = true;
     currentBusId = parseInt(busId);
     selectedTargetStopId = null;
+    userSelectedTargetStop = false;
+    const busSelect = document.getElementById('busSelect');
+    const selOpt = busSelect && busSelect.selectedIndex >= 0 ? busSelect.options[busSelect.selectedIndex] : null;
+    const optRouteId = selOpt ? parseInt(selOpt.getAttribute('data-route-id')) : NaN;
+    if (!isNaN(optRouteId)) {
+        currentRouteId = optRouteId;
+        const routeDropdown = document.getElementById('routeDropdownSelect');
+        if (routeDropdown) routeDropdown.value = String(optRouteId);
+    }
+    routeProgressState = {
+        routeId: currentRouteId, busId: currentBusId, direction: currentDirection,
+        arrivedStopIds: new Set(), departedStopIds: new Set(), maxConfirmedPassedIdx: -1
+    };
 
     // Reset UI indicators
     updateBusDetailsFromDropdown();
@@ -1433,32 +2076,58 @@ function onBusChange(busId) {
  */
 function updateBusDetailsFromDropdown() {
     const busSelect = document.getElementById('busSelect');
-    if (!busSelect || busSelect.selectedIndex < 0 || !busSelect.options[busSelect.selectedIndex]) {
-        return;
-    }
-    const selectedOption = busSelect.options[busSelect.selectedIndex];
+    const selectedOption = (busSelect && busSelect.selectedIndex >= 0 && busSelect.options[busSelect.selectedIndex])
+        ? busSelect.options[busSelect.selectedIndex]
+        : null;
 
-    const busNumber = selectedOption.getAttribute('data-number') || '--';
-    const busName = selectedOption.getAttribute('data-name') || '--';
-    const routeName = selectedOption.getAttribute('data-route-name') || 'Not on active trip';
-    const driverName = selectedOption.getAttribute('data-driver-name') || 'Not Assigned';
-    const driverPhone = selectedOption.getAttribute('data-driver-phone') || 'N/A';
-    const isActive = selectedOption.getAttribute('data-active') === 'true';
+    const dbRoute = (window.ALL_ROUTES && currentRouteId)
+        ? window.ALL_ROUTES.find(r => r.id === currentRouteId)
+        : null;
 
-    document.getElementById('dispBusNumber').innerText = busNumber;
-    document.getElementById('dispBusName').innerText = busName;
-    document.getElementById('dispRouteName').innerText = routeName;
-    document.getElementById('dispDriverName').innerText = driverName;
-    document.getElementById('dispDriverPhone').innerText = driverPhone;
-    document.getElementById('dispDriverPhoneLink').href = driverPhone !== 'N/A' ? `tel:${driverPhone}` : '#';
+    const busNumber = (selectedOption && selectedOption.getAttribute('data-number'))
+        || (dbRoute && dbRoute.assignedBusNumber)
+        || '--';
+    const busName = (selectedOption && selectedOption.getAttribute('data-name'))
+        || (dbRoute && dbRoute.assignedBusName)
+        || '--';
+    const optRoute = selectedOption ? selectedOption.getAttribute('data-route-name') : null;
+    const optDriver = selectedOption ? selectedOption.getAttribute('data-driver-name') : null;
+    const optPhone = selectedOption ? selectedOption.getAttribute('data-driver-phone') : null;
+
+    const routeName = (optRoute && optRoute !== 'Not on active trip')
+        ? optRoute
+        : ((dbRoute && dbRoute.routeName) ? dbRoute.routeName : 'Not on active trip');
+    const driverName = (optDriver && optDriver !== 'Not Assigned')
+        ? optDriver
+        : ((dbRoute && dbRoute.assignedDriverName) ? dbRoute.assignedDriverName : 'Not Assigned');
+    const driverPhone = (optPhone && optPhone !== 'N/A')
+        ? optPhone
+        : ((dbRoute && dbRoute.assignedDriverPhone) ? dbRoute.assignedDriverPhone : 'N/A');
+    const isActive = selectedOption ? (selectedOption.getAttribute('data-active') === 'true') : false;
+
+    const elBusNum = document.getElementById('dispBusNumber');
+    const elBusName = document.getElementById('dispBusName');
+    const elRouteName = document.getElementById('dispRouteName');
+    const elDriverName = document.getElementById('dispDriverName');
+    const elDriverPhone = document.getElementById('dispDriverPhone');
+    const elPhoneLink = document.getElementById('dispDriverPhoneLink');
+
+    if (elBusNum) elBusNum.innerText = busNumber;
+    if (elBusName) elBusName.innerText = busName;
+    if (elRouteName) elRouteName.innerText = routeName;
+    if (elDriverName) elDriverName.innerText = driverName;
+    if (elDriverPhone) elDriverPhone.innerText = driverPhone;
+    if (elPhoneLink) elPhoneLink.href = driverPhone !== 'N/A' && driverPhone ? `tel:${driverPhone}` : '#';
 
     const statusBadge = document.getElementById('busTripStatusBadge');
-    if (isActive) {
-        statusBadge.className = 'badge badge-success pulse-badge';
-        statusBadge.innerText = 'Active On-Trip';
-    } else {
-        statusBadge.className = 'badge badge-secondary';
-        statusBadge.innerText = 'Inactive / Idle';
+    if (statusBadge) {
+        if (isActive) {
+            statusBadge.className = 'badge badge-success pulse-badge';
+            statusBadge.innerText = 'Active On-Trip';
+        } else {
+            statusBadge.className = 'badge badge-secondary';
+            statusBadge.innerText = 'Inactive / Idle';
+        }
     }
 }
 
@@ -1535,6 +2204,13 @@ function renderRouteStops(stops) {
                         </button>
                     </div>
                 `);
+
+                marker.bindTooltip(`#${order} ${name}`, {
+                    permanent: true,
+                    direction: 'right',
+                    offset: [12, 0],
+                    className: 'stop-map-label-pill'
+                });
 
                 marker.on('click', () => {
                     selectStopForEta(stop.id);
@@ -1645,6 +2321,14 @@ function clearRouteAndStops() {
                 map.removeLayer(routePolyline);
                 routePolyline = null;
             }
+            if (busMarker) {
+                map.removeLayer(busMarker);
+                busMarker = null;
+            }
+            if (busAccuracyCircle) {
+                map.removeLayer(busAccuracyCircle);
+                busAccuracyCircle = null;
+            }
         } catch (e) {
             console.warn('[clearRouteAndStops warning]:', e);
         }
@@ -1653,141 +2337,443 @@ function clearRouteAndStops() {
 }
 
 /**
- * Poll live bus location from backend API
+ * Subscribe to real-time updates (Firebase RTDB onValue + SSE live stream) for selected bus
+ */
+let activeStudentUnsubscribe = null;
+let subscribedBusId = null;
+
+function cleanupStudentSubscriptions() {
+    if (activeStudentUnsubscribe) {
+        try { activeStudentUnsubscribe(); } catch (e) {}
+        activeStudentUnsubscribe = null;
+    }
+    if (allBusesUnsubscribe) {
+        try { allBusesUnsubscribe(); } catch (e) {}
+        allBusesUnsubscribe = null;
+    }
+    if (pollingInterval) {
+        clearInterval(pollingInterval);
+        pollingInterval = null;
+    }
+    if (fleetSyncInterval) {
+        clearInterval(fleetSyncInterval);
+        fleetSyncInterval = null;
+    }
+    if (studentFreshnessInterval) {
+        clearInterval(studentFreshnessInterval);
+        studentFreshnessInterval = null;
+    }
+}
+
+if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('beforeunload', cleanupStudentSubscriptions);
+}
+
+function ensureStudentLiveSubscription(busId) {
+    if (!busId || !window.FirebaseGpsSync) return;
+    const numericBusId = Number(busId);
+    if (subscribedBusId === numericBusId && (activeStudentUnsubscribe || pendingSubscriptionBusId === numericBusId)) return;
+
+    if (activeStudentUnsubscribe) {
+        try { activeStudentUnsubscribe(); } catch (e) {}
+        activeStudentUnsubscribe = null;
+    }
+    subscribedBusId = numericBusId;
+    pendingSubscriptionBusId = numericBusId;
+
+    if (!studentFreshnessInterval) {
+        studentFreshnessInterval = setInterval(checkStudentGpsFreshness, 10000);
+    }
+
+    window.FirebaseGpsSync.subscribeBus(
+        numericBusId,
+        (rawLoc, src) => {
+            if (subscribedBusId !== numericBusId) return;
+            if (rawLoc && rawLoc.trip_ended) {
+                handleGpsUnavailable('Offline — Driver ended the trip.');
+                return;
+            }
+            if (!rawLoc || rawLoc.latitude == null || rawLoc.longitude == null) return;
+            const parsedTs = rawLoc.updatedAtMs
+                || (rawLoc.timestamp ? Date.parse(rawLoc.timestamp) : NaN);
+            const updatedAtMs = Number.isFinite(parsedTs) ? parsedTs : Date.now();
+            const ageSec = Math.max(0, Math.round((Date.now() - updatedAtMs) / 1000));
+            const timeAgo = rawLoc.time_ago || formatStudentAgeText(ageSec);
+            const isStale = ageSec > 300 || Boolean(rawLoc.is_stale);
+
+            applyStudentLiveTelemetry({
+                success: true,
+                location_available: true,
+                location: {
+                    latitude: rawLoc.latitude,
+                    longitude: rawLoc.longitude,
+                    accuracy: rawLoc.accuracy,
+                    speed: rawLoc.speed != null ? rawLoc.speed : 0,
+                    heading: rawLoc.heading != null ? rawLoc.heading : 0,
+                    updated_at_ms: updatedAtMs,
+                    age_seconds: ageSec,
+                    time_ago: timeAgo,
+                    is_stale: isStale
+                },
+                trip: {
+                    id: rawLoc.trip_id || rawLoc.tripId,
+                    route_id: rawLoc.route_id || rawLoc.routeId,
+                    route_name: rawLoc.route_name || rawLoc.routeName,
+                    driver_name: rawLoc.driver_name || rawLoc.driverName,
+                    driver_phone: rawLoc.driver_phone || rawLoc.driverPhone,
+                    bus_number: rawLoc.bus_number || rawLoc.busNumber,
+                    bus_name: rawLoc.bus_name || rawLoc.busName
+                }
+            }, false);
+        },
+        (statusInfo) => {
+            const locEl = document.getElementById('dispBusLocation');
+            if (statusInfo && statusInfo.error && statusInfo.firebaseReady === false) {
+                console.warn('[Student Firebase Sync Notice]:', statusInfo.error);
+            }
+            if (locEl && locEl.dataset.waiting === 'true' && statusInfo && statusInfo.error) {
+                locEl.title = `Sync status: ${statusInfo.error}`;
+            }
+        }
+    ).then(unsub => {
+        pendingSubscriptionBusId = null;
+        if (subscribedBusId !== numericBusId) {
+            try { unsub(); } catch (e) {}
+            return;
+        }
+        activeStudentUnsubscribe = unsub;
+    });
+}
+
+function formatStudentAgeText(ageSec) {
+    if (ageSec < 5) return 'just now';
+    if (ageSec < 60) return `${ageSec}s ago`;
+    const mins = Math.floor(ageSec / 60);
+    if (mins < 60) return `${mins}m ago`;
+    return `${Math.floor(mins / 60)}h ago`;
+}
+
+function formatStudentClockTime(ms) {
+    if (!ms || !Number.isFinite(ms)) return '';
+    try {
+        return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch (e) {
+        return '';
+    }
+}
+
+function parseLocationTimestampMs(loc) {
+    if (!loc) return Date.now();
+    if (loc.updated_at_ms && Number.isFinite(Number(loc.updated_at_ms))) {
+        return Number(loc.updated_at_ms);
+    }
+    if (loc.updatedAtMs && Number.isFinite(Number(loc.updatedAtMs))) {
+        return Number(loc.updatedAtMs);
+    }
+    const rawTs = loc.recorded_at || loc.recordedAt || loc.timestamp;
+    if (rawTs) {
+        const parsed = Date.parse(rawTs);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    if (loc.age_seconds != null && Number.isFinite(Number(loc.age_seconds))) {
+        return Date.now() - Math.max(0, Number(loc.age_seconds)) * 1000;
+    }
+    return Date.now();
+}
+
+function checkStudentGpsFreshness() {
+    if (!lastKnownLocation || !lastKnownLocationTimestampMs) return;
+    const ageSec = Math.max(0, Math.round((Date.now() - lastKnownLocationTimestampMs) / 1000));
+    const timeAgoText = formatStudentAgeText(ageSec);
+    const clockStr = formatStudentClockTime(lastKnownLocationTimestampMs);
+    const updatedTime = document.getElementById('lastUpdatedTime');
+    if (updatedTime) updatedTime.innerText = clockStr ? `${clockStr} (${timeAgoText})` : timeAgoText;
+
+    const banner = document.getElementById('gpsStatusBanner');
+    const dot = document.getElementById('gpsPulseDot');
+    const statusText = document.getElementById('gpsStatusText');
+    const staleAlertBox = document.getElementById('staleAlertBox');
+    const staleAlertText = document.getElementById('staleAlertText');
+
+    // Keep displaying last received driver coordinates on active trip while escalating banner warning
+    if (ageSec > 300) {
+        if (banner) banner.className = 'gps-status-banner status-stale';
+        if (dot) dot.className = 'status-indicator-dot dot-stale';
+        if (statusText) statusText.innerText = `Stale GPS — Last updated ${clockStr || timeAgoText} (${timeAgoText})`;
+        if (staleAlertBox) staleAlertBox.style.display = 'flex';
+        if (staleAlertText) {
+            staleAlertText.innerText = `GPS coordinates outdated (${timeAgoText}, received at ${clockStr || timeAgoText}). Showing last known driver position until a fresh update arrives.`;
+        }
+    } else if (ageSec > 120) {
+        if (banner) banner.className = 'gps-status-banner status-stale';
+        if (dot) dot.className = 'status-indicator-dot dot-stale';
+        if (statusText) statusText.innerText = `Online (Signal Weak) — Last update ${timeAgoText}`;
+        if (staleAlertBox) staleAlertBox.style.display = 'flex';
+        if (staleAlertText) staleAlertText.innerText = `Driver GPS signal delayed (${timeAgoText}). Waiting for next coordinate fix...`;
+    }
+}
+
+function applyStudentLiveTelemetry(data, isFirstLoad = false) {
+    if (!data || !data.success) {
+        handleGpsUnavailable('Offline — Failed to fetch bus telemetry.');
+        return;
+    }
+
+    // Never display fake or hardcoded coordinates when trip has no valid driver coordinates yet
+    if (!data.location_available || (!data.location && !data.bus_location)) {
+        if (data.bus) {
+            if (data.bus.bus_number) document.getElementById('dispBusNumber').innerText = data.bus.bus_number;
+            if (data.bus.bus_name) document.getElementById('dispBusName').innerText = data.bus.bus_name;
+            if (data.bus.route_name) document.getElementById('dispRouteName').innerText = data.bus.route_name;
+            if (data.bus.driver_name && data.bus.driver_name !== 'Not Assigned') {
+                document.getElementById('dispDriverName').innerText = data.bus.driver_name;
+            }
+            if (data.bus.driver_phone) {
+                document.getElementById('dispDriverPhone').innerText = data.bus.driver_phone;
+                document.getElementById('dispDriverPhoneLink').href = `tel:${data.bus.driver_phone}`;
+            }
+            const statusBadge = document.getElementById('busTripStatusBadge');
+            if (statusBadge) {
+                statusBadge.className = data.bus.is_active_trip ? 'badge badge-success pulse-badge' : 'badge badge-secondary';
+                statusBadge.innerText = data.bus.is_active_trip ? 'Active On-Trip' : 'Inactive / Idle';
+            }
+        }
+        handleGpsUnavailable(data.message || 'Offline — Waiting for driver device to broadcast real-time GPS.');
+        return;
+    }
+
+    const loc = data.location || data.bus_location;
+    const lat = (loc.latitude != null) ? parseFloat(loc.latitude) : null;
+    const lon = (loc.longitude != null) ? parseFloat(loc.longitude) : null;
+    if (lat === null || lon === null || isNaN(lat) || isNaN(lon) || (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001)) {
+        handleGpsUnavailable('Offline — Waiting for valid driver GPS coordinates.');
+        return;
+    }
+
+    lastKnownLocation = loc;
+    window.lastKnownLocation = loc;
+    lastKnownLocationTimestampMs = parseLocationTimestampMs(loc);
+
+    // If trip details are present, update UI cards & Active badge
+    if (data.trip) {
+        const t = data.trip;
+        const rName = t.route_name || t.routeName;
+        const dName = t.driver_name || t.driverName;
+        const dPhone = t.driver_phone || t.driverPhone;
+        const bNum = t.bus_number || t.busNumber;
+        const bName = t.bus_name || t.busName;
+
+        if (rName) document.getElementById('dispRouteName').innerText = rName;
+        if (dName) document.getElementById('dispDriverName').innerText = dName;
+        if (bNum) document.getElementById('dispBusNumber').innerText = bNum;
+        if (bName) document.getElementById('dispBusName').innerText = bName;
+        if (dPhone) {
+            document.getElementById('dispDriverPhone').innerText = dPhone;
+            document.getElementById('dispDriverPhoneLink').href = `tel:${dPhone}`;
+        }
+        const statusBadge = document.getElementById('busTripStatusBadge');
+        if (statusBadge) {
+            statusBadge.className = 'badge badge-success pulse-badge';
+            statusBadge.innerText = 'Active On-Trip';
+        }
+    }
+
+    const acc = (loc.accuracy != null && !isNaN(parseFloat(loc.accuracy))) ? Math.round(parseFloat(loc.accuracy)) : null;
+    const ageSec = loc.age_seconds != null
+        ? Math.max(0, Number(loc.age_seconds))
+        : Math.max(0, Math.round((Date.now() - lastKnownLocationTimestampMs) / 1000));
+    const timeAgoText = loc.time_ago || loc.timeAgo || formatStudentAgeText(ageSec);
+    const clockStr = formatStudentClockTime(lastKnownLocationTimestampMs);
+    const speedVal = loc.speed != null ? Number(loc.speed) : 0;
+    const isStale = Boolean(loc.is_stale || loc.isStale) || ageSec > 300;
+    const isSignalWeak = !isStale && (ageSec > 120 || (acc != null && acc > 150));
+
+    // Update Bus Location Text Row with full human-readable location details + driver coordinates
+    const locElem = document.getElementById('dispBusLocation');
+    if (locElem) {
+        locElem.dataset.waiting = 'false';
+        const nearest = findNearestStopName(lat, lon);
+        const accText = acc != null ? ` ±${acc}m` : '';
+        const resolver = window.LocationLabelResolver;
+        const locKey = resolver ? resolver.makeKey(lat, lon) : `${lat.toFixed(4)},${lon.toFixed(4)}`;
+        locElem.dataset.locKey = locKey || '';
+
+        const renderStudentBusLocationHtml = (geo) => {
+            const coordsLine = `<span class="text-muted font-mono" style="font-size: 0.75rem;">GPS: ${lat.toFixed(5)}, ${lon.toFixed(5)}${accText}</span>`;
+            const stopBadge = (geo && geo.nearest_stop_label)
+                ? `<div class="small text-primary fw-semibold mt-1"><i class="fa-solid fa-signs-post me-1"></i>${escapeHtml(geo.nearest_stop_label)}</div>`
+                : (nearest ? `<div class="small text-primary fw-semibold mt-1"><i class="fa-solid fa-signs-post me-1"></i>${escapeHtml(nearest)}</div>` : '');
+
+            if (geo && geo.full_address) {
+                const headline = geo.short_name || nearest || `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+                const showFullLine = geo.full_address && geo.full_address !== headline;
+                return `<div><strong>${escapeHtml(headline)}</strong></div>` +
+                    (showFullLine ? `<div class="text-muted small" style="font-size: 0.78rem;">${escapeHtml(geo.full_address)}</div>` : '') +
+                    stopBadge +
+                    `<div>${coordsLine}</div>`;
+            }
+            if (nearest) {
+                return `<div><strong>${escapeHtml(nearest)}</strong></div><div class="text-muted small" style="font-size: 0.78rem;">Fetching street address...</div><div>${coordsLine}</div>`;
+            }
+            return `<div><strong>Resolving current address...</strong></div><div>${coordsLine}</div>`;
+        };
+
+        const cachedGeo = resolver ? resolver.getCached(lat, lon) : null;
+        locElem.innerHTML = renderStudentBusLocationHtml(cachedGeo);
+
+        if (resolver && !cachedGeo && locKey) {
+            resolver.resolve(lat, lon).then((geo) => {
+                if (!geo || locElem.dataset.locKey !== locKey) return;
+                locElem.innerHTML = renderStudentBusLocationHtml(geo);
+            });
+        }
+    }
+
+    // Update GPS Status Banner (Online vs Signal Weak vs Stale Warning — never overwrite active coordinates with Offline)
+    const banner = document.getElementById('gpsStatusBanner');
+    const dot = document.getElementById('gpsPulseDot');
+    const statusText = document.getElementById('gpsStatusText');
+    const updatedTime = document.getElementById('lastUpdatedTime');
+    const staleAlertBox = document.getElementById('staleAlertBox');
+    const staleAlertText = document.getElementById('staleAlertText');
+
+    const nextStopInfo = findNextApproachingStop(lat, lon, acc);
+    const localDevKm = nextStopInfo && nextStopInfo.routeDistKm != null ? nextStopInfo.routeDistKm : 0;
+    const isOffRoute = Boolean(loc.outside_scheduled_route || loc.off_route || loc.offRoute)
+        || (loc.route_matched === false)
+        || (localDevKm > 1.0);
+    const offRouteKm = loc.off_route_km != null ? Number(loc.off_route_km) : Number(localDevKm);
+
+    if (updatedTime) updatedTime.innerText = clockStr ? `${clockStr} (${timeAgoText})` : timeAgoText;
+
+    if (isOffRoute) {
+        if (banner) banner.className = 'gps-status-banner status-stale';
+        if (dot) dot.className = 'status-indicator-dot dot-stale';
+        if (statusText) {
+            const accSuffix = acc != null ? `, ±${acc}m` : '';
+            const staleNote = isStale ? ` — Last GPS ${timeAgoText}` : ` · ${speedVal.toFixed(1)} km/h`;
+            statusText.innerText = `Outside Scheduled Route (~${offRouteKm.toFixed(2)} km away)${staleNote}${accSuffix}`;
+        }
+        if (staleAlertBox) staleAlertBox.style.display = 'flex';
+        if (staleAlertText) {
+            const staleTail = isStale && clockStr ? ` (Last update ${timeAgoText} at ${clockStr}.)` : '';
+            staleAlertText.innerText = `Outside Scheduled Route: Bus GPS (${lat.toFixed(5)}, ${lon.toFixed(5)}) is ~${offRouteKm.toFixed(2)} km away from the scheduled route corridor. Route progress and ETA are paused.${staleTail}`;
+        }
+    } else if (isStale) {
+        if (banner) banner.className = 'gps-status-banner status-stale';
+        if (dot) dot.className = 'status-indicator-dot dot-stale';
+        if (statusText) {
+            const accSuffix = acc != null ? ` (±${acc}m)` : '';
+            statusText.innerText = `Stale GPS — Last update ${clockStr || timeAgoText} (${timeAgoText})${accSuffix}`;
+        }
+        if (staleAlertBox) staleAlertBox.style.display = 'flex';
+        if (staleAlertText) {
+            staleAlertText.innerText = `Last driver GPS was received ${timeAgoText}${clockStr ? ` at ${clockStr}` : ''}. Displaying last known bus position; waiting for driver phone refresh.`;
+        }
+    } else if (isSignalWeak) {
+        if (banner) banner.className = 'gps-status-banner status-stale';
+        if (dot) dot.className = 'status-indicator-dot dot-stale';
+        if (statusText) {
+            statusText.innerText = ageSec > 120
+                ? `Online (Signal Weak) — Last GPS ${timeAgoText}${acc != null ? ` (±${acc}m)` : ''}`
+                : `Online (Low Accuracy ±${acc}m) — ${speedVal.toFixed(1)} km/h`;
+        }
+        if (staleAlertBox) staleAlertBox.style.display = 'flex';
+        if (staleAlertText) {
+            staleAlertText.innerText = ageSec > 120
+                ? `Driver GPS update delayed (${timeAgoText}). Waiting for stronger signal...`
+                : `Driver GPS accuracy is coarse (±${acc}m). Live marker radius indicates uncertainty.`;
+        }
+    } else {
+        if (banner) banner.className = 'gps-status-banner status-active';
+        if (dot) dot.className = 'status-indicator-dot dot-active';
+        if (statusText) {
+            const accSuffix = acc != null ? `, ±${acc}m` : '';
+            statusText.innerText = `Online — Live Driver GPS (${speedVal.toFixed(1)} km/h${accSuffix})`;
+        }
+        if (staleAlertBox) staleAlertBox.style.display = 'none';
+    }
+
+    // Update Bus Marker Position & GPS Accuracy Circle on Map (Leaflet uses [latitude, longitude])
+    const prevLat = busMarker ? busMarker.getLatLng().lat : null;
+    const prevLon = busMarker ? busMarker.getLatLng().lng : null;
+    const coordsChanged = prevLat == null || prevLon == null || Math.abs(prevLat - lat) > 1e-6 || Math.abs(prevLon - lon) > 1e-6;
+    const newCoords = [lat, lon];
+    if (busMarker) {
+        busMarker.setLatLng(newCoords);
+        updateBusMarkerPopup(data, lat, lon, timeAgoText, speedVal);
+    } else if (map) {
+        createBusMarker(newCoords);
+        updateBusMarkerPopup(data, lat, lon, timeAgoText, speedVal);
+    }
+    if (map) {
+        const radiusMeters = Math.max(5, acc != null ? acc : 15);
+        if (busAccuracyCircle) {
+            busAccuracyCircle.setLatLng(newCoords);
+            busAccuracyCircle.setRadius(radiusMeters);
+            busAccuracyCircle.setStyle({
+                color: (isStale || isSignalWeak) ? '#f59e0b' : '#2563eb',
+                fillColor: (isStale || isSignalWeak) ? '#f59e0b' : '#3b82f6'
+            });
+        } else {
+            busAccuracyCircle = L.circle(newCoords, {
+                radius: radiusMeters,
+                color: (isStale || isSignalWeak) ? '#f59e0b' : '#2563eb',
+                fillColor: (isStale || isSignalWeak) ? '#f59e0b' : '#3b82f6',
+                fillOpacity: 0.14,
+                weight: 1
+            }).addTo(map);
+        }
+    }
+
+    const overlay = document.getElementById('mapFullscreenOverlay');
+    const isMapOpen = overlay && overlay.classList.contains('active');
+    if (map && (isFirstLoad || (isMapOpen && coordsChanged))) {
+        map.panTo(newCoords);
+    }
+
+    // Update Timeline Progress, Remaining Stop Distances & Bottom Sticky Bar
+    updateTransitLiveProgress(lat, lon, speedVal, timeAgoText, data, isOffRoute, offRouteKm);
+
+    if (isOffRoute) {
+        document.getElementById('dispEtaMinutes').innerText = 'Outside Scheduled Route';
+        document.getElementById('dispEtaDistance').innerText = '--';
+    } else {
+        // Recalculate road distance & ETA using bus actual GPS (defaulting automatically to next approaching stop unless manually chosen)
+        let etaStopId = userSelectedTargetStop ? selectedTargetStopId : null;
+        if (!etaStopId && nextStopInfo && nextStopInfo.targetStop) {
+            etaStopId = nextStopInfo.targetStop.id;
+            selectedTargetStopId = etaStopId;
+            const targetSel = document.getElementById('targetStopSelect');
+            if (targetSel && targetSel.value !== String(etaStopId)) {
+                targetSel.value = String(etaStopId);
+            }
+        } else if (!etaStopId) {
+            etaStopId = selectedTargetStopId;
+        }
+        if (etaStopId) {
+            fetchEta(currentBusId, etaStopId);
+        }
+    }
+
+    // Check active Destination Alarm (only when on route)
+    if (!isOffRoute) {
+        checkDestinationAlarm(lat, lon);
+    }
+}
+
+/**
+ * Poll live bus location from backend API and attach real-time Firebase/SSE stream
  */
 async function pollBusLocation(isFirstLoad = false) {
     if (!currentBusId) return;
+    ensureStudentLiveSubscription(currentBusId);
 
     try {
-        const response = await fetch(`/api/buses/${currentBusId}/location`);
+        const routeQuery = currentRouteId ? `?route_id=${encodeURIComponent(currentRouteId)}` : '';
+        const response = await fetch(`/api/buses/${currentBusId}/location${routeQuery}`);
         const data = await response.json();
-
-        if (!data.success) {
-            handleGpsUnavailable('Failed to fetch bus telemetry.');
-            return;
-        }
-
-        // Scenario 1: Location Unavailable (Driver hasn't started or device GPS disabled)
-        if (!data.location_available || (!data.location && !data.bus_location)) {
-            if (currentRouteStops && currentRouteStops.length > 0) {
-                // Smooth active trip fallback: Place bus at starting stop or trace along stops
-                const simStop = currentRouteStops[0];
-                const simLat = parseFloat(simStop.latitude);
-                const simLon = parseFloat(simStop.longitude);
-                const banner = document.getElementById('gpsStatusBanner');
-                const dot = document.getElementById('gpsPulseDot');
-                const statusText = document.getElementById('gpsStatusText');
-                if (banner) banner.className = 'gps-status-banner status-active';
-                if (dot) dot.className = 'status-indicator-dot dot-active';
-                if (statusText) statusText.innerText = 'Live Trip Tracing (Scheduled Transit)';
-
-                if (busMarker) {
-                    busMarker.setLatLng([simLat, simLon]);
-                } else if (map) {
-                    createBusMarker([simLat, simLon]);
-                }
-                updateTransitLiveProgress(simLat, simLon, 35, 'just now', data);
-            } else {
-                handleGpsUnavailable(data.message || 'Location unavailable. Driver has not started broadcasting GPS yet.');
-            }
-            return;
-        }
-
-        const loc = data.location || data.bus_location;
-        lastKnownLocation = loc;
-
-        // If trip details are present, update UI cards
-        if (data.trip) {
-            const t = data.trip;
-            const rName = t.route_name || t.routeName;
-            const dName = t.driver_name || t.driverName;
-            const dPhone = t.driver_phone || t.driverPhone;
-
-            if (rName) document.getElementById('dispRouteName').innerText = rName;
-            if (dName) document.getElementById('dispDriverName').innerText = dName;
-            if (dPhone) {
-                document.getElementById('dispDriverPhone').innerText = dPhone;
-                document.getElementById('dispDriverPhoneLink').href = `tel:${dPhone}`;
-            }
-        }
-
-        const lat = (loc.latitude != null) ? parseFloat(loc.latitude) : null;
-        const lon = (loc.longitude != null) ? parseFloat(loc.longitude) : null;
-        const timeAgoText = loc.time_ago || loc.timeAgo || 'just now';
-        const speedVal = loc.speed != null ? loc.speed : 0;
-        const isStale = Boolean(loc.is_stale || loc.isStale);
-
-        // Update Bus Location Text Row
-        const locElem = document.getElementById('dispBusLocation');
-        if (locElem) {
-            if (lat !== null && lon !== null && !isNaN(lat) && !isNaN(lon)) {
-                const nearest = findNearestStopName(lat, lon);
-                if (nearest) {
-                    locElem.innerHTML = `<strong>${escapeHtml(nearest)}</strong> <span class="text-muted small">(${lat.toFixed(4)}, ${lon.toFixed(4)})</span>`;
-                } else {
-                    locElem.innerHTML = `<strong>${lat.toFixed(5)}, ${lon.toFixed(5)}</strong>`;
-                }
-            } else {
-                locElem.innerText = 'Location unavailable';
-            }
-        }
-
-        // Update GPS Status Banner
-        const banner = document.getElementById('gpsStatusBanner');
-        const dot = document.getElementById('gpsPulseDot');
-        const statusText = document.getElementById('gpsStatusText');
-        const updatedTime = document.getElementById('lastUpdatedTime');
-        const staleAlertBox = document.getElementById('staleAlertBox');
-        const staleAlertText = document.getElementById('staleAlertText');
-
-        updatedTime.innerText = timeAgoText;
-
-        // Scenario 2: Stale GPS location (> 5 minutes old)
-        if (isStale) {
-            banner.className = 'gps-status-banner status-stale';
-            dot.className = 'status-indicator-dot dot-stale';
-            statusText.innerText = `GPS signal delayed (Last received ${timeAgoText})`;
-            staleAlertBox.style.display = 'flex';
-            staleAlertText.innerText = `Last location was received ${timeAgoText}. Driver's phone may have lost signal or closed the app. Showing last known coordinates.`;
-        } else {
-            // Scenario 3: Live Real-Time GPS Tracking
-            banner.className = 'gps-status-banner status-active';
-            dot.className = 'status-indicator-dot dot-active';
-            statusText.innerText = `Live Tracking (${speedVal} km/h)`;
-            staleAlertBox.style.display = 'none';
-        }
-
-        // Update Bus Marker Position on Map
-        if (lat !== null && lon !== null && !isNaN(lat) && !isNaN(lon)) {
-            const newCoords = [lat, lon];
-            if (busMarker) {
-                busMarker.setLatLng(newCoords);
-
-                // Update Screenshot 2 Callout Popup
-                updateBusMarkerPopup(data, lat, lon, timeAgoText, speedVal);
-            } else if (map) {
-                createBusMarker(newCoords);
-                updateBusMarkerPopup(data, lat, lon, timeAgoText, speedVal);
-            }
-
-            if (isFirstLoad && map) {
-                map.panTo(newCoords);
-            }
-
-            // Update Screenshot 1 Timeline Progress & Bottom Sticky Bar
-            updateTransitLiveProgress(lat, lon, speedVal, timeAgoText, data);
-        }
-
-        // If a target stop is currently chosen, recalculate ETA
-        if (selectedTargetStopId) {
-            fetchEta(currentBusId, selectedTargetStopId);
-        }
-
-        // Check active Destination Alarm
-        if (lat !== null && lon !== null && !isNaN(lat) && !isNaN(lon)) {
-            checkDestinationAlarm(lat, lon);
-        }
-
+        applyStudentLiveTelemetry(data, isFirstLoad);
     } catch (err) {
         console.error('[Telemetry polling error]:', err);
         handleGpsUnavailable('Network error connecting to tracking server.');
@@ -1797,32 +2783,55 @@ async function pollBusLocation(isFirstLoad = false) {
 /**
  * Handle GPS Unavailable / Failure state
  */
-function handleGpsUnavailable(message) {
+function handleGpsUnavailable(message, showStaleAlert = false, lastSeenText = '--') {
     const banner = document.getElementById('gpsStatusBanner');
     const dot = document.getElementById('gpsPulseDot');
     const statusText = document.getElementById('gpsStatusText');
     const updatedTime = document.getElementById('lastUpdatedTime');
     const staleAlertBox = document.getElementById('staleAlertBox');
+    const staleAlertText = document.getElementById('staleAlertText');
     const locElem = document.getElementById('dispBusLocation');
 
-    banner.className = 'gps-status-banner status-inactive';
-    dot.className = 'status-indicator-dot dot-inactive';
-    statusText.innerText = message;
-    updatedTime.innerText = '--';
-    staleAlertBox.style.display = 'none';
+    lastKnownLocation = null;
+    window.lastKnownLocation = null;
+    lastKnownLocationTimestampMs = 0;
+
+    if (banner) banner.className = 'gps-status-banner status-inactive';
+    if (dot) dot.className = 'status-indicator-dot dot-inactive';
+    if (statusText) {
+        statusText.innerText = /^Offline/i.test(message) ? message : `Offline — ${message}`;
+    }
+    if (updatedTime) updatedTime.innerText = lastSeenText;
+    if (staleAlertBox) {
+        staleAlertBox.style.display = showStaleAlert ? 'flex' : 'none';
+    }
+    if (showStaleAlert && staleAlertText) {
+        staleAlertText.innerText = `GPS coordinates outdated (Last received ${lastSeenText}). Driver's phone may have lost signal or ended the trip.`;
+    }
 
     if (locElem) {
+        locElem.dataset.waiting = 'true';
         locElem.innerText = 'Location unavailable';
     }
 
-    if (busMarker) {
-        busMarker.setPopupContent(`
-            <div style="font-family: inherit; font-size: 13px;">
-                <strong style="color: #64748b; font-size: 14px;">Location Unavailable</strong><br>
-                <span>Driver has not started broadcasting live coordinates yet.</span>
-            </div>
-        `);
+    if (busMarker && map) {
+        map.removeLayer(busMarker);
+        busMarker = null;
     }
+    if (busAccuracyCircle && map) {
+        map.removeLayer(busAccuracyCircle);
+        busAccuracyCircle = null;
+    }
+
+    lastActiveNextInfo = null;
+    const movingBadge = document.getElementById('movingBusBadge');
+    const trackProgress = document.getElementById('transitTrackProgress');
+    if (movingBadge) movingBadge.style.display = 'none';
+    if (trackProgress) trackProgress.style.display = 'none';
+    const barText = document.getElementById('barNextStopText');
+    const barTime = document.getElementById('barUpdatedText');
+    if (barText) barText.innerText = 'Waiting for live bus GPS location...';
+    if (barTime) barTime.innerText = `Last checked ${lastSeenText || '--'}`;
 
     document.getElementById('dispEtaMinutes').innerText = '--';
     document.getElementById('dispEtaDistance').innerText = '--';
@@ -1831,20 +2840,23 @@ function handleGpsUnavailable(message) {
 function findNearestStopName(lat, lon) {
     if (!currentRouteStops || currentRouteStops.length === 0) return null;
     let closest = null;
-    let minDistance = Infinity;
+    let minDistanceKm = Infinity;
 
     currentRouteStops.forEach(s => {
         const sLat = parseFloat(s.latitude);
         const sLon = parseFloat(s.longitude);
-        const d = Math.sqrt(Math.pow(lat - sLat, 2) + Math.pow(lon - sLon, 2));
-        if (d < minDistance) {
-            minDistance = d;
+        if (isNaN(sLat) || isNaN(sLon)) return;
+        const dKm = calculateHaversine(lat, lon, sLat, sLon);
+        if (dKm < minDistanceKm) {
+            minDistanceKm = dKm;
             closest = s.stopName || s.stop_name;
         }
     });
 
-    if (closest && minDistance < 0.015) {
-        return minDistance < 0.003 ? `At ${closest}` : `Near ${closest}`;
+    if (closest && minDistanceKm <= 2.5) {
+        if (minDistanceKm <= 0.15) return `At ${closest}`;
+        const distLabel = minDistanceKm < 1.0 ? `${Math.round(minDistanceKm * 1000)}m` : `${minDistanceKm.toFixed(2)} km`;
+        return `Near ${closest} (${distLabel})`;
     }
     return null;
 }
@@ -1863,11 +2875,12 @@ function escapeHtml(text) {
  * Handle target stop selection for ETA calculation
  */
 function onTargetStopChange(stopId) {
-    selectStopForEta(stopId ? parseInt(stopId) : null);
+    selectStopForEta(stopId ? parseInt(stopId) : null, true);
 }
 
-function selectStopForEta(stopId) {
+function selectStopForEta(stopId, isManual = true) {
     selectedTargetStopId = stopId;
+    userSelectedTargetStop = Boolean(isManual && stopId);
 
     // Synchronize dropdowns
     const select = document.getElementById('targetStopSelect');
@@ -1885,10 +2898,10 @@ function selectStopForEta(stopId) {
 
     // Refresh stop map pin highlight
     stopMarkers.forEach(m => {
-        const elem = m.getElement();
-        if (elem) {
+        const elem = (m && typeof m.getElement === 'function') ? m.getElement() : null;
+        if (elem && elem.querySelector) {
             const pin = elem.querySelector('.stop-marker-pin');
-            if (pin) pin.classList.remove('target-stop');
+            if (pin && pin.classList) pin.classList.remove('target-stop');
         }
     });
 
@@ -1911,12 +2924,47 @@ async function fetchEta(busId, stopId) {
     if (!busId || !stopId) return;
 
     try {
-        const response = await fetch(`/api/eta?bus_id=${busId}&stop_id=${stopId}`);
+        const routeQuery = currentRouteId ? `&route_id=${encodeURIComponent(currentRouteId)}` : '';
+        const response = await fetch(`/api/eta?bus_id=${busId}&stop_id=${stopId}${routeQuery}`);
         const data = await response.json();
 
         if (data.success && data.location_available) {
-            document.getElementById('dispEtaMinutes').innerText = data.eta_text || `${data.minutes} mins`;
-            document.getElementById('dispEtaDistance').innerText = data.distance_km;
+            if (data.outside_scheduled_route || data.off_route) {
+                document.getElementById('dispEtaMinutes').innerText = 'Outside Scheduled Route';
+                document.getElementById('dispEtaDistance').innerText = '--';
+                return;
+            }
+            if (data.is_passed) {
+                document.getElementById('dispEtaMinutes').innerText = 'Departed stop';
+                document.getElementById('dispEtaDistance').innerText = '0.00';
+                return;
+            }
+            const etaBase = data.eta_text || `${data.minutes} mins`;
+            const etaClock = (!data.is_arrived && data.minutes != null && Number.isFinite(Number(data.minutes)))
+                ? ` (ETA ${formatTime12h(new Date(), Number(data.minutes))})`
+                : '';
+            document.getElementById('dispEtaMinutes').innerText = `${etaBase}${etaClock}`;
+            const distKm = Number(data.distance_km);
+            document.getElementById('dispEtaDistance').innerText = Number.isFinite(distKm)
+                ? (distKm < 1.0 ? `${distKm.toFixed(2)} (${Math.round(distKm * 1000)}m)` : distKm.toFixed(2))
+                : data.distance_km;
+
+            // Synchronize road distance back into the matching stop timeline row badge
+            const row = document.getElementById(`timelineRow-${stopId}`);
+            if (row) {
+                const badge = row.querySelector('.stop-dist-badge');
+                if (badge && Number.isFinite(distKm) && !badge.dataset.departed) {
+                    const accNum = data.accuracy != null ? parseFloat(data.accuracy) : null;
+                    const goodAcc = accNum == null || accNum <= 150;
+                    if (data.is_arrived && goodAcc) {
+                        badge.innerHTML = `<i class="fa-solid fa-location-dot small text-success me-1"></i>Arrived`;
+                    } else if (distKm < 1.0) {
+                        badge.innerHTML = `<i class="fa-solid fa-route small text-primary me-1"></i>${Math.round(distKm * 1000)} m road dist (${distKm.toFixed(2)} km)`;
+                    } else {
+                        badge.innerHTML = `<i class="fa-solid fa-route small text-primary me-1"></i>${distKm.toFixed(2)} km road dist`;
+                    }
+                }
+            }
         } else {
             document.getElementById('dispEtaMinutes').innerText = 'N/A';
             document.getElementById('dispEtaDistance').innerText = '--';
@@ -2343,12 +3391,15 @@ function toggleMapView(showMap) {
         if (!map) {
             try {
                 initLeafletMap();
-                if (currentRouteStops && currentRouteStops.length > 0) {
-                    renderRouteStops(currentRouteStops);
-                    renderRoutePolyline(currentRouteStops);
-                }
             } catch (e) {
                 console.warn('initLeafletMap during toggleMapView error:', e);
+            }
+        }
+        if (map) {
+            renderAllRoutesOverviewOnStudentMap();
+            if (currentRouteStops && currentRouteStops.length > 0) {
+                renderRouteStops(currentRouteStops);
+                renderRoutePolyline(currentRouteStops);
             }
         }
 
@@ -2464,6 +3515,34 @@ const ROUTE_SCHEDULES = {
         { arr: '08:24 AM', dep: '08:25 AM' },
         { arr: '08:36 AM', dep: '08:37 AM' },
         { arr: '08:48 AM', dep: '08:48 AM' }
+    ],
+    10: [ // Route 10: Old town (Bhadravathi) -> PESITM Campus (26 stops, Official Sheet)
+        { arr: '06:41 AM', dep: '06:41 AM' }, // 1. Siddharudha nagar
+        { arr: '06:41 AM', dep: '06:42 AM' }, // 2. Kanchibaglu
+        { arr: '06:45 AM', dep: '06:45 AM' }, // 3. Hosmane last circle
+        { arr: '06:45 AM', dep: '06:45 AM' }, // 4. Hosmane tamil school
+        { arr: '06:46 AM', dep: '06:46 AM' }, // 5. Hosmane bhovi colony(Temple)
+        { arr: '06:47 AM', dep: '06:48 AM' }, // 6. Rangappa Circle
+        { arr: '06:49 AM', dep: '06:49 AM' }, // 7. Madhavchari circle
+        { arr: '06:49 AM', dep: '06:50 AM' }, // 8. Market
+        { arr: '06:51 AM', dep: '06:51 AM' }, // 9. Halappa Circle
+        { arr: '06:52 AM', dep: '06:52 AM' }, // 10. KSRTC bus stand
+        { arr: '06:53 AM', dep: '06:53 AM' }, // 11. Hutta stop
+        { arr: '06:54 AM', dep: '06:54 AM' }, // 12. Vidhyadhiraja (ITI)
+        { arr: '06:55 AM', dep: '06:56 AM' }, // 13. kadada katte
+        { arr: '07:00 AM', dep: '07:00 AM' }, // 14. Bilki cross
+        { arr: '07:01 AM', dep: '07:01 AM' }, // 15. JD katte
+        { arr: '07:02 AM', dep: '07:02 AM' }, // 16. Old JD katte
+        { arr: '07:04 AM', dep: '07:04 AM' }, // 17. Dairy
+        { arr: '07:05 AM', dep: '07:06 AM' }, // 18. Machenhalli (KEONICS)
+        { arr: '07:09 AM', dep: '07:10 AM' }, // 19. Bidre (malnad hsptl)
+        { arr: '07:12 AM', dep: '07:12 AM' }, // 20. Nidge
+        { arr: '07:14 AM', dep: '07:14 AM' }, // 21. Jail road (sogane cross)
+        { arr: '07:16 AM', dep: '07:16 AM' }, // 22. Malavagoppa Bakery
+        { arr: '07:18 AM', dep: '07:19 AM' }, // 23. Malavagoppa temple
+        { arr: '07:21 AM', dep: '07:22 AM' }, // 24. Sugar Factory
+        { arr: '07:25 AM', dep: '07:26 AM' }, // 25. Harige
+        { arr: '07:45 AM', dep: '07:45 AM' }  // 26. PESITM Campus (College)
     ]
 };
 window.ROUTE_SCHEDULES = ROUTE_SCHEDULES;
@@ -2560,7 +3639,7 @@ function renderTransitStationTimeline(stops, routeName) {
                 <div class="stop-col-details">
                     <div class="stop-name-title">${escapeHtml(name)}</div>
                     <div class="stop-meta-line">
-                        <span class="stop-dist-badge">${stop.cumKm} km</span>
+                        <span class="stop-dist-badge">-- km from bus</span>
                         <span class="stop-platform-pill">Stop ${order} <i class="fa-solid fa-pen small"></i></span>
                     </div>
                     <div class="d-flex gap-2 flex-wrap mt-1">
@@ -2596,9 +3675,9 @@ function renderTransitStationTimeline(stops, routeName) {
             updateTransitLiveProgress(
                 parseFloat(lastKnownLocation.latitude),
                 parseFloat(lastKnownLocation.longitude),
-                lastKnownLocation.speed || 50,
+                lastKnownLocation.speed || 0,
                 lastKnownLocation.time_ago || 'just now',
-                null
+                { location: lastKnownLocation }
             );
         } else if (stops.length > 0) {
             positionMovingBusBadge(0, 0, 0);
@@ -2610,37 +3689,98 @@ function renderTransitStationTimeline(stops, routeName) {
  * Determine which segment and stop the bus is actively progressing towards
  * using perpendicular vector projection on the highway route
  */
-function findNextApproachingStop(busLat, busLon) {
+function findNextApproachingStop(busLat, busLon, accMeters = null) {
     if (!currentRouteStops || currentRouteStops.length === 0) return null;
-    if (currentRouteStops.length === 1) {
+
+    if (routeProgressState.routeId !== currentRouteId || routeProgressState.direction !== currentDirection) {
+        routeProgressState = {
+            routeId: currentRouteId,
+            busId: currentBusId,
+            direction: currentDirection,
+            arrivedStopIds: new Set(),
+            departedStopIds: new Set(),
+            maxConfirmedPassedIdx: -1
+        };
+    }
+
+    const n = currentRouteStops.length;
+    const stopDists = currentRouteStops.map(s => {
+        const sLat = parseFloat(s.latitude);
+        const sLon = parseFloat(s.longitude);
+        return (isNaN(sLat) || isNaN(sLon)) ? Infinity : calculateHaversine(busLat, busLon, sLat, sLon);
+    });
+
+    const accNum = (accMeters != null && !isNaN(parseFloat(accMeters))) ? parseFloat(accMeters) : null;
+    const goodAccuracy = (accNum == null || accNum <= 150);
+    const arrivalRadiusKm = goodAccuracy ? Math.max(0.05, Math.min(0.12, ((accNum || 25) * 1.2) / 1000.0)) : 0;
+    const approachingRadiusKm = 0.50; // Covers 250m approaching range reliably
+    const departureRadiusKm = Math.max(0.15, ((goodAccuracy && accNum != null ? accNum : 40) * 1.5) / 1000.0);
+
+    // Update arrival & confirmed departure state monotonically along the route
+    for (let i = 0; i < n; i++) {
+        const sid = currentRouteStops[i].id;
+        if (goodAccuracy && stopDists[i] <= arrivalRadiusKm) {
+            routeProgressState.arrivedStopIds.add(sid);
+        } else if (routeProgressState.arrivedStopIds.has(sid)) {
+            const movedBeyondShortSegment = (i + 1 < n) && (stopDists[i] > arrivalRadiusKm) && (stopDists[i + 1] < stopDists[i]);
+            if (stopDists[i] > departureRadiusKm || movedBeyondShortSegment) {
+                routeProgressState.departedStopIds.add(sid);
+                if (i > routeProgressState.maxConfirmedPassedIdx) {
+                    routeProgressState.maxConfirmedPassedIdx = i;
+                }
+            }
+        }
+    }
+
+    if (n === 1) {
+        const d0 = stopDists[0];
+        const arrived0 = goodAccuracy && d0 <= arrivalRadiusKm;
         return {
-            passedIdx: 0,
+            passedIdx: -1,
             approachingIdx: 0,
             targetStop: currentRouteStops[0],
-            distKm: calculateHaversine(busLat, busLon, parseFloat(currentRouteStops[0].latitude), parseFloat(currentRouteStops[0].longitude)).toFixed(1),
-            segmentFraction: 1,
+            distKm: d0.toFixed(2),
+            stopDists: stopDists,
+            routeDistKm: parseFloat(d0.toFixed(2)),
+            segmentFraction: arrived0 ? 1 : 0,
+            isArrived: arrived0,
+            isApproaching: d0 <= approachingRadiusKm && !arrived0,
+            goodAccuracy: goodAccuracy,
             stopName: currentRouteStops[0].stopName || currentRouteStops[0].stop_name || 'Bus Stop'
         };
     }
 
-    let bestSegmentIdx = 0;
+    const searchStartIdx = Math.max(0, routeProgressState.maxConfirmedPassedIdx);
+
+    // 1. Check direct proximity to any non-departed upcoming stop within 500m (prevents zigzag loop jumps)
+    let nearestCloseIdx = -1;
+    let nearestCloseDist = Infinity;
+    for (let i = searchStartIdx; i < n; i++) {
+        const sid = currentRouteStops[i].id;
+        if (routeProgressState.departedStopIds.has(sid)) continue;
+        if (stopDists[i] <= approachingRadiusKm && stopDists[i] < nearestCloseDist) {
+            nearestCloseDist = stopDists[i];
+            nearestCloseIdx = i;
+        }
+    }
+
+    // 2. Perpendicular route projection restricted from searchStartIdx forward
+    let bestSegmentIdx = searchStartIdx;
+    if (bestSegmentIdx >= n - 1) bestSegmentIdx = Math.max(0, n - 2);
     let minPerpDist = Infinity;
     let bestT = 0;
 
-    for (let i = 0; i < currentRouteStops.length - 1; i++) {
+    for (let i = bestSegmentIdx; i < n - 1; i++) {
         const p1 = currentRouteStops[i];
         const p2 = currentRouteStops[i + 1];
         const lat1 = parseFloat(p1.latitude), lon1 = parseFloat(p1.longitude);
         const lat2 = parseFloat(p2.latitude), lon2 = parseFloat(p2.longitude);
+        if (isNaN(lat1) || isNaN(lon1) || isNaN(lat2) || isNaN(lon2)) continue;
 
         const dLat = lat2 - lat1;
         const dLon = lon2 - lon1;
         const lenSq = dLat * dLat + dLon * dLon;
-
-        let t = 0;
-        if (lenSq > 0) {
-            t = ((busLat - lat1) * dLat + (busLon - lon1) * dLon) / lenSq;
-        }
+        let t = lenSq > 0 ? ((busLat - lat1) * dLat + (busLon - lon1) * dLon) / lenSq : 0;
         const tClamped = Math.max(0, Math.min(1, t));
         const projLat = lat1 + tClamped * dLat;
         const projLon = lon1 + tClamped * dLon;
@@ -2653,26 +3793,91 @@ function findNextApproachingStop(busLat, busLon) {
         }
     }
 
-    let passedIdx = bestSegmentIdx;
+    let passedIdx = bestSegmentIdx - 1;
     let approachingIdx = bestSegmentIdx + 1;
     let segmentFraction = bestT;
+    const isFarOffRoute = (minPerpDist > 1.5 && routeProgressState.maxConfirmedPassedIdx < 0);
 
-    // If bus is within 100m of the approaching stop, advance to next segment
-    if (bestT >= 0.96 && approachingIdx < currentRouteStops.length - 1) {
-        passedIdx = approachingIdx;
-        approachingIdx = approachingIdx + 1;
-        segmentFraction = 0;
+    const computePairFraction = (prevIdx, nextIdx) => {
+        if (prevIdx < 0 || nextIdx <= prevIdx || nextIdx >= n) return 0.5;
+        const p1 = currentRouteStops[prevIdx];
+        const p2 = currentRouteStops[nextIdx];
+        const lat1 = parseFloat(p1.latitude), lon1 = parseFloat(p1.longitude);
+        const lat2 = parseFloat(p2.latitude), lon2 = parseFloat(p2.longitude);
+        let projFrac = 0.5;
+        if (!isNaN(lat1) && !isNaN(lon1) && !isNaN(lat2) && !isNaN(lon2)) {
+            const dLat = lat2 - lat1;
+            const dLon = lon2 - lon1;
+            const lenSq = dLat * dLat + dLon * dLon;
+            if (lenSq > 0) {
+                projFrac = Math.max(0, Math.min(1, ((busLat - lat1) * dLat + (busLon - lon1) * dLon) / lenSq));
+            }
+        }
+        const dPrev = Number.isFinite(stopDists[prevIdx]) ? stopDists[prevIdx] : 0;
+        const dNext = Number.isFinite(stopDists[nextIdx]) ? stopDists[nextIdx] : 0;
+        const distFrac = (dPrev + dNext > 0) ? (dPrev / (dPrev + dNext)) : projFrac;
+        return Math.max(0.06, Math.min(0.94, (projFrac * 0.6) + (distFrac * 0.4)));
+    };
+
+    if (isFarOffRoute) {
+        // Bus is currently off the selected route corridor and has not yet confirmed any route stop:
+        // do NOT mark earlier stops as passed or pin the bus icon on the terminal stop.
+        let nearestIdx = 0;
+        for (let i = 1; i < n; i++) {
+            if (stopDists[i] < stopDists[nearestIdx]) nearestIdx = i;
+        }
+        approachingIdx = nearestIdx;
+        passedIdx = -1;
+        segmentFraction = 0.45;
+    } else if (!routeProgressState.arrivedStopIds.has(currentRouteStops[0].id)
+            && routeProgressState.maxConfirmedPassedIdx < 0
+            && bestSegmentIdx === 0 && bestT <= 0.02 && stopDists[0] > arrivalRadiusKm) {
+        // Bus has not reached Stop 1 yet — show it approaching Stop 1 from before the route start
+        approachingIdx = 0;
+        passedIdx = -1;
+        segmentFraction = Math.max(0.05, Math.min(0.9, 1 - (stopDists[0] / Math.max(0.5, stopDists[0] + 0.5))));
+    } else if (nearestCloseIdx >= 0) {
+        approachingIdx = nearestCloseIdx;
+        passedIdx = approachingIdx - 1;
+        if (goodAccuracy && stopDists[approachingIdx] <= arrivalRadiusKm) {
+            segmentFraction = 1.0;
+        } else if (passedIdx >= 0) {
+            segmentFraction = computePairFraction(passedIdx, approachingIdx);
+        } else {
+            segmentFraction = Math.max(0.10, Math.min(0.90, 1 - (stopDists[0] / approachingRadiusKm)));
+        }
+    } else if (bestSegmentIdx + 1 < n) {
+        approachingIdx = bestSegmentIdx + 1;
+        passedIdx = (stopDists[bestSegmentIdx] > departureRadiusKm || bestSegmentIdx <= routeProgressState.maxConfirmedPassedIdx)
+            ? bestSegmentIdx
+            : Math.max(-1, bestSegmentIdx - 1);
+        segmentFraction = (passedIdx >= 0) ? computePairFraction(passedIdx, approachingIdx) : Math.max(0.06, Math.min(0.94, bestT));
     }
 
+    // Clamp to valid route bounds
+    if (approachingIdx < 0) approachingIdx = 0;
+    if (approachingIdx >= n) approachingIdx = n - 1;
+    if (passedIdx >= approachingIdx) passedIdx = approachingIdx - 1;
+
     const targetStop = currentRouteStops[approachingIdx];
-    const distToTarget = calculateHaversine(busLat, busLon, parseFloat(targetStop.latitude), parseFloat(targetStop.longitude));
+    const distToTarget = stopDists[approachingIdx];
+    const isArrived = goodAccuracy && distToTarget <= arrivalRadiusKm;
+    const isApproaching = !isArrived && (distToTarget <= approachingRadiusKm || approachingIdx >= 0);
 
     return {
         passedIdx: passedIdx,
         approachingIdx: approachingIdx,
         targetStop: targetStop,
-        distKm: distToTarget.toFixed(1),
+        distKm: distToTarget.toFixed(2),
+        stopDists: stopDists,
+        routeDistKm: parseFloat((minPerpDist === Infinity ? distToTarget : minPerpDist).toFixed(2)),
         segmentFraction: segmentFraction,
+        isArrived: isArrived,
+        isApproaching: isApproaching,
+        offRoute: isFarOffRoute,
+        goodAccuracy: goodAccuracy,
+        accMeters: accNum,
+        departureRadiusKm: departureRadiusKm,
         stopName: targetStop.stopName || targetStop.stop_name || 'Bus Stop'
     };
 }
@@ -2681,7 +3886,7 @@ function findNextApproachingStop(busLat, busLon) {
  * Pixel-perfect alignment of the vertical line, green completed route progress,
  * and live moving bus icon badge centered over the station nodes
  */
-function positionMovingBusBadge(passedIdx, approachingIdx, segmentFraction) {
+function positionMovingBusBadge(passedIdx, approachingIdx, segmentFraction, isOffRoute = false) {
     const list = document.getElementById('timelineStopsList');
     const badge = document.getElementById('movingBusBadge');
     const trackProgress = document.getElementById('transitTrackProgress');
@@ -2709,20 +3914,42 @@ function positionMovingBusBadge(passedIdx, approachingIdx, segmentFraction) {
         trackLine.style.left = `${lineX - 3}px`; // 6px width centered
     }
 
-    // Calculate badge position interpolated along the current segment
-    const pRow = document.getElementById(`timelineRow-${currentRouteStops[passedIdx].id}`);
-    const aRow = document.getElementById(`timelineRow-${currentRouteStops[approachingIdx].id}`);
+    // Calculate badge position interpolated strictly along actual segment progress
+    const pRow = (passedIdx >= 0 && passedIdx < currentRouteStops.length)
+        ? document.getElementById(`timelineRow-${currentRouteStops[passedIdx].id}`)
+        : null;
+    const aRow = (approachingIdx >= 0 && approachingIdx < currentRouteStops.length)
+        ? document.getElementById(`timelineRow-${currentRouteStops[approachingIdx].id}`)
+        : null;
     const pNode = pRow ? pRow.querySelector('.stop-track-node') : null;
     const aNode = aRow ? aRow.querySelector('.stop-track-node') : null;
 
     let targetY = startY;
-    if (pNode && aNode && passedIdx !== approachingIdx) {
+    const frac = Math.max(0, Math.min(1, segmentFraction));
+    if (pNode && aNode && passedIdx >= 0 && passedIdx !== approachingIdx) {
         const pRect = pNode.getBoundingClientRect();
         const aRect = aNode.getBoundingClientRect();
         const pY = (pRect.top - listRect.top) + (pRect.height / 2);
         const aY = (aRect.top - listRect.top) + (aRect.height / 2);
-        const frac = Math.max(0, Math.min(1, segmentFraction));
         targetY = pY + (aY - pY) * frac;
+    } else if (aNode && passedIdx < 0) {
+        const aRect = aNode.getBoundingClientRect();
+        const aY = (aRect.top - listRect.top) + (aRect.height / 2);
+        if (approachingIdx === 0) {
+            // Bus has not arrived at Stop 1 yet — place cleanly above Stop 1 without sitting on Stop 1 node
+            targetY = Math.max(6, aY - Math.round(28 * (1 - frac)));
+        } else {
+            const prevStop = currentRouteStops[approachingIdx - 1];
+            const prevRow = prevStop ? document.getElementById(`timelineRow-${prevStop.id}`) : null;
+            const prevNode = prevRow ? prevRow.querySelector('.stop-track-node') : null;
+            if (prevNode) {
+                const prevRect = prevNode.getBoundingClientRect();
+                const prevY = (prevRect.top - listRect.top) + (prevRect.height / 2);
+                targetY = prevY + (aY - prevY) * frac;
+            } else {
+                targetY = Math.max(6, aY - 24);
+            }
+        }
     } else if (aNode) {
         const aRect = aNode.getBoundingClientRect();
         targetY = (aRect.top - listRect.top) + (aRect.height / 2);
@@ -2733,12 +3960,17 @@ function positionMovingBusBadge(passedIdx, approachingIdx, segmentFraction) {
     badge.style.top = `${targetY - 18}px`; // 36px badge centered
     badge.style.left = `${lineX - 18}px`;
 
-    // Set green completed path
+    // Set green completed path only when route progression has actually started from Stop 1
     if (trackProgress) {
-        trackProgress.style.display = 'block';
-        trackProgress.style.top = `${startY}px`;
-        trackProgress.style.height = `${Math.max(0, targetY - startY)}px`;
-        trackProgress.style.left = `${lineX - 3}px`;
+        if (isOffRoute || passedIdx < 0) {
+            trackProgress.style.display = 'none';
+            trackProgress.style.height = '0px';
+        } else {
+            trackProgress.style.display = 'block';
+            trackProgress.style.top = `${startY}px`;
+            trackProgress.style.height = `${Math.max(0, targetY - startY)}px`;
+            trackProgress.style.left = `${lineX - 3}px`;
+        }
     }
 }
 
@@ -2749,7 +3981,8 @@ if (typeof window !== 'undefined' && window.addEventListener) {
             positionMovingBusBadge(
                 lastActiveNextInfo.passedIdx,
                 lastActiveNextInfo.approachingIdx,
-                lastActiveNextInfo.segmentFraction
+                lastActiveNextInfo.segmentFraction,
+                Boolean(lastActiveNextInfo.offRoute)
             );
         }
     });
@@ -2758,27 +3991,91 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 /**
  * Update Screenshot 1 Timeline Progress & Moving Bus Badge + Sticky Bottom Bar
  */
-function updateTransitLiveProgress(busLat, busLon, speedVal, timeAgoText, data) {
-    const nextInfo = findNextApproachingStop(busLat, busLon);
+function updateTransitLiveProgress(busLat, busLon, speedVal, timeAgoText, data, externalIsOffRoute = false, externalOffRouteKm = null) {
+    const accMeters = (data && data.location && data.location.accuracy != null && !isNaN(parseFloat(data.location.accuracy)))
+        ? parseFloat(data.location.accuracy)
+        : null;
+    const nextInfo = findNextApproachingStop(busLat, busLon, accMeters);
     if (!nextInfo) return;
 
-    lastActiveNextInfo = nextInfo;
+    const isOutsideScheduled = Boolean(externalIsOffRoute || nextInfo.offRoute || (nextInfo.routeDistKm != null && nextInfo.routeDistKm > 1.0));
+    const offKmVal = externalOffRouteKm != null && Number.isFinite(externalOffRouteKm) ? externalOffRouteKm : (nextInfo.routeDistKm || 0);
+    nextInfo.offRoute = isOutsideScheduled;
+    lastActiveNextInfo = isOutsideScheduled ? null : nextInfo;
 
-    // 1. Update Bottom Sticky Bar
     const barText = document.getElementById('barNextStopText');
     const barTime = document.getElementById('barUpdatedText');
+    const realSpeed = (speedVal != null && !isNaN(parseFloat(speedVal))) ? parseFloat(speedVal) : 0;
+
+    if (isOutsideScheduled) {
+        if (barText) {
+            barText.innerHTML = `<strong style="color: #b45309;"><i class="fa-solid fa-triangle-exclamation me-1"></i>Outside Scheduled Route</strong> (${offKmVal.toFixed(2)} km away)`;
+        }
+        if (barTime) {
+            barTime.innerText = `Actual GPS ${busLat.toFixed(4)}, ${busLon.toFixed(4)} • Updated ${timeAgoText}`;
+        }
+
+        const movingBadge = document.getElementById('movingBusBadge');
+        const trackProgress = document.getElementById('transitTrackProgress');
+        if (movingBadge) movingBadge.style.display = 'none';
+        if (trackProgress) trackProgress.style.display = 'none';
+
+        // Reset stops cleanly so unrelated coordinates never assign a bus to a stop or show fake ETAs
+        currentRouteStops.forEach((stop) => {
+            const row = document.getElementById(`timelineRow-${stop.id}`);
+            const actualArr = document.getElementById(`actualArr-${stop.id}`);
+            const actualDep = document.getElementById(`actualDep-${stop.id}`);
+            if (!row) return;
+            row.classList.remove('stop-passed', 'stop-next', 'stop-upcoming');
+            row.classList.add('stop-upcoming');
+            const distBadge = row.querySelector('.stop-dist-badge');
+            if (distBadge) {
+                delete distBadge.dataset.departed;
+                distBadge.innerHTML = stop.cumKm != null ? `${stop.cumKm} km (route)` : 'Scheduled stop';
+            }
+            if (actualArr) {
+                actualArr.className = 'stop-time-actual text-muted';
+                actualArr.innerText = stop.schedArr || 'Scheduled';
+            }
+            if (actualDep) {
+                actualDep.className = 'stop-time-actual text-muted';
+                actualDep.innerText = stop.schedDep || '';
+            }
+        });
+        return;
+    }
+
+    const distNum = parseFloat(nextInfo.distKm);
+    const distLabel = distNum < 1.0 ? `${Math.round(distNum * 1000)} m` : `${distNum.toFixed(2)} km`;
 
     if (barText) {
-        barText.innerHTML = `<strong>${nextInfo.distKm} km</strong> to <strong>${escapeHtml(nextInfo.stopName)}</strong>`;
+        barText.innerHTML = nextInfo.isArrived
+            ? `<strong>Arrived at ${escapeHtml(nextInfo.stopName)}</strong>`
+            : `<strong>Approaching ${escapeHtml(nextInfo.stopName)}</strong> (${distLabel} away)`;
     }
     if (barTime) {
-        barTime.innerText = `Updated ${timeAgoText} • Speed: ${speedVal || 50} km/h`;
+        barTime.innerText = `Updated ${timeAgoText} • Speed: ${realSpeed.toFixed(1)} km/h`;
     }
 
-    const speedKmh = (speedVal && speedVal > 15) ? speedVal : 48;
-    const minsAway = Math.max(1, Math.round((parseFloat(nextInfo.distKm) / speedKmh) * 60));
+    const speedForEstimate = realSpeed > 5 ? realSpeed : 30;
+    const minsAway = nextInfo.isArrived ? 0 : Math.max(1, Math.round((distNum / speedForEstimate) * 60));
 
-    // 2. Highlight Stops on Timeline (Passed vs Approaching vs Upcoming)
+    // Precompute remaining route distances from the bus's current GPS position to all stops >= approachingIdx
+    let remainingCumKm = distNum;
+    const remainingKmByIdx = {};
+    remainingKmByIdx[nextInfo.approachingIdx] = distNum;
+    for (let i = nextInfo.approachingIdx + 1; i < currentRouteStops.length; i++) {
+        const prev = currentRouteStops[i - 1];
+        const curr = currentRouteStops[i];
+        const segD = calculateHaversine(
+            parseFloat(prev.latitude), parseFloat(prev.longitude),
+            parseFloat(curr.latitude), parseFloat(curr.longitude)
+        );
+        remainingCumKm += segD;
+        remainingKmByIdx[i] = remainingCumKm;
+    }
+
+    // 2. Update every stop row using live progression & distance remaining from driver GPS (never starting-point cumKm!)
     currentRouteStops.forEach((stop, idx) => {
         const row = document.getElementById(`timelineRow-${stop.id}`);
         const actualArr = document.getElementById(`actualArr-${stop.id}`);
@@ -2786,46 +4083,81 @@ function updateTransitLiveProgress(busLat, busLon, speedVal, timeAgoText, data) 
         if (!row) return;
 
         row.classList.remove('stop-passed', 'stop-next', 'stop-upcoming');
+        const distBadge = row.querySelector('.stop-dist-badge');
+        if (distBadge) delete distBadge.dataset.departed;
 
-        if (idx <= nextInfo.passedIdx) {
+        const isConfirmedDeparted = !nextInfo.offRoute && (
+            routeProgressState.departedStopIds.has(stop.id)
+            || (nextInfo.passedIdx >= 0 && idx <= nextInfo.passedIdx && nextInfo.stopDists[idx] > nextInfo.departureRadiusKm)
+        );
+        const isConfirmedArrived = nextInfo.goodAccuracy
+            && (idx === nextInfo.approachingIdx ? nextInfo.isArrived : false);
+
+        if (isConfirmedDeparted && idx < nextInfo.approachingIdx) {
             row.classList.add('stop-passed');
             if (actualArr) {
                 actualArr.className = 'stop-time-actual text-success fw-bold';
-                actualArr.innerHTML = `<i class="fa-solid fa-check small me-1"></i>Departed`;
+                actualArr.innerHTML = `<i class="fa-solid fa-check small me-1"></i>Passed`;
             }
             if (actualDep) {
                 actualDep.className = 'stop-time-actual text-success fw-bold';
                 actualDep.innerHTML = `<span class="badge bg-success-subtle text-success border border-success-subtle px-1 py-0.5">Departed</span>`;
             }
+            if (distBadge) {
+                distBadge.dataset.departed = '1';
+                distBadge.innerHTML = `<i class="fa-solid fa-check-double small text-success me-1"></i>Departed`;
+            }
         } else if (idx === nextInfo.approachingIdx) {
             row.classList.add('stop-next');
+            const etaClockNext = formatTime12h(new Date(), minsAway);
+            const depClockNext = formatTime12h(new Date(), minsAway + 1);
             if (actualArr) {
                 actualArr.className = 'stop-time-actual on-time';
-                actualArr.innerHTML = `<span class="badge bg-primary text-white px-2 py-0.5 shadow-sm"><i class="fa-solid fa-bus small me-1"></i> In ${minsAway} min</span>`;
+                if (isConfirmedArrived) {
+                    actualArr.innerHTML = `<span class="badge bg-success text-white px-2 py-0.5 shadow-sm"><i class="fa-solid fa-location-dot small me-1"></i> Arrived (${formatTime12h(new Date(), 0)})</span>`;
+                } else {
+                    const statusPrefix = !nextInfo.goodAccuracy ? 'Near (Coarse GPS)' : (distNum <= 0.50 ? 'Approaching' : 'Next');
+                    actualArr.innerHTML = `<span class="badge bg-primary text-white px-2 py-0.5 shadow-sm"><i class="fa-solid fa-bus small me-1"></i> ${statusPrefix} · ${etaClockNext} (~${minsAway}m)</span>`;
+                }
             }
             if (actualDep) {
                 actualDep.className = 'stop-time-actual on-time';
-                actualDep.innerHTML = `<span class="text-primary fw-bold">${stop.schedDep || ''}</span>`;
+                actualDep.innerHTML = `<span class="text-primary fw-bold">${isConfirmedArrived ? 'At Stop' : `Est ${depClockNext}`}</span>`;
             }
-            const distBadge = row.querySelector('.stop-dist-badge');
             if (distBadge) {
-                distBadge.innerHTML = `<i class="fa-solid fa-location-arrow small text-primary me-1"></i>${nextInfo.distKm} km away`;
+                distBadge.innerHTML = isConfirmedArrived
+                    ? `<i class="fa-solid fa-location-dot small text-success me-1"></i>Arrived`
+                    : (distNum < 1.0
+                        ? `<i class="fa-solid fa-location-arrow small text-primary me-1"></i>${Math.round(distNum * 1000)} m away (${distNum.toFixed(2)} km)`
+                        : `<i class="fa-solid fa-location-arrow small text-primary me-1"></i>${distNum.toFixed(2)} km remaining`);
             }
         } else {
             row.classList.add('stop-upcoming');
+            const directKm = nextInfo.stopDists[idx];
+            const remKm = remainingKmByIdx[idx] != null ? remainingKmByIdx[idx] : directKm;
+            const remMins = Number.isFinite(remKm) ? Math.max(1, Math.round((remKm / speedForEstimate) * 60)) : null;
+            const remArrClock = remMins != null ? formatTime12h(new Date(), remMins) : null;
+            const remDepClock = remMins != null ? formatTime12h(new Date(), remMins + 1) : null;
             if (actualArr) {
-                actualArr.className = 'stop-time-actual on-time';
-                actualArr.innerHTML = `${stop.schedArr || ''} <span class="badge bg-success-subtle text-success small py-0 px-1">On Time</span>`;
+                actualArr.className = 'stop-time-actual text-primary fw-semibold';
+                actualArr.innerHTML = remArrClock ? `${remArrClock} <small class="text-muted">(~${remMins}m)</small>` : (stop.schedArr || 'Scheduled');
             }
             if (actualDep) {
                 actualDep.className = 'stop-time-actual text-muted';
-                actualDep.innerHTML = `${stop.schedDep || ''}`;
+                actualDep.innerHTML = remDepClock ? remDepClock : (stop.schedDep || '');
+            }
+            if (distBadge) {
+                if (Number.isFinite(remKm)) {
+                    distBadge.innerHTML = remKm < 1.0
+                        ? `${Math.round(remKm * 1000)} m remaining (${remKm.toFixed(2)} km)`
+                        : `${remKm.toFixed(2)} km remaining`;
+                }
             }
         }
     });
 
-    // 3. Position the Live Moving Bus Badge along the vertical line
-    positionMovingBusBadge(nextInfo.passedIdx, nextInfo.approachingIdx, nextInfo.segmentFraction);
+    // 3. Position the Live Moving Bus Badge along the vertical line (allowing passedIdx === -1 before Stop 1 / off-route)
+    positionMovingBusBadge(nextInfo.passedIdx, nextInfo.approachingIdx, nextInfo.segmentFraction, Boolean(nextInfo.offRoute));
 }
 
 /**
@@ -2834,20 +4166,40 @@ function updateTransitLiveProgress(busLat, busLon, speedVal, timeAgoText, data) 
 function updateBusMarkerPopup(data, lat, lon, timeAgoText, speedVal) {
     if (!busMarker) return;
 
-    const busSelect = document.getElementById('busSelect');
-    const selectedOption = busSelect ? busSelect.options[busSelect.selectedIndex] : null;
-    const busNumber = selectedOption ? (selectedOption.getAttribute('data-number') || 'Bus') : 'KA-14-PES-101';
-    const busName = selectedOption ? (selectedOption.getAttribute('data-name') || 'PESITM Bus') : 'PESITM Campus Express';
+    const dispBusNum = document.getElementById('dispBusNumber');
+    const dispBName = document.getElementById('dispBusName');
+    const tripData = (data && data.trip) ? data.trip : null;
+    const routeObj = (window.ALL_ROUTES && currentRouteId) ? window.ALL_ROUTES.find(r => r.id === currentRouteId) : null;
 
+    const busNumber = (tripData && (tripData.bus_number || tripData.busNumber))
+        || (routeObj && routeObj.assignedBusNumber)
+        || (dispBusNum && dispBusNum.innerText !== '--' ? dispBusNum.innerText : 'PESITM Bus');
+    const busName = (tripData && (tripData.bus_name || tripData.busName))
+        || (routeObj && routeObj.assignedBusName)
+        || (dispBName && dispBName.innerText !== '--' ? dispBName.innerText : 'College Express');
+
+    const locObj = (data && (data.location || data.bus_location)) || {};
     const nextInfo = findNextApproachingStop(lat, lon);
-    const distText = nextInfo ? `${nextInfo.distKm} km to ${nextInfo.stopName}` : 'In Transit';
-    const isDelayed = false;
-    const delayStatus = isDelayed ? 'Delayed' : 'No Delay';
+    const devKm = locObj.off_route_km != null ? Number(locObj.off_route_km) : (nextInfo ? nextInfo.routeDistKm : 0);
+    const isOutside = Boolean(locObj.outside_scheduled_route || locObj.off_route) || (locObj.route_matched === false) || devKm > 1.0;
+    const distText = isOutside
+        ? `Outside Scheduled Route (~${Number(devKm).toFixed(2)} km away)`
+        : (nextInfo ? `${nextInfo.distKm} km to ${nextInfo.stopName}` : 'In Transit');
+    const isDelayed = isOutside;
+    const delayStatus = isOutside ? 'Outside Scheduled Route' : 'No Delay';
+    const resolver = window.LocationLabelResolver;
+    const locKey = resolver ? resolver.makeKey(lat, lon) : `${lat.toFixed(4)},${lon.toFixed(4)}`;
+    const cachedGeo = resolver ? resolver.getCached(lat, lon) : null;
 
-    const popupHtml = `
+    const buildPopupHtml = (geo) => {
+        const addrLine = (geo && geo.full_address)
+            ? `<div style="font-size: 11.5px; color: #334155; margin: 4px 0; max-width: 240px; line-height: 1.3;"><i class="fa-solid fa-location-dot" style="color: #dc2626; margin-right: 4px;"></i>${escapeHtml(geo.full_address)}</div>`
+            : `<div style="font-size: 11.5px; color: #64748b; margin: 4px 0;">GPS: ${lat.toFixed(5)}, ${lon.toFixed(5)}</div>`;
+        return `
         <div class="train-style-popup">
             <div class="popup-bus-title">${escapeHtml(busNumber)}: ${escapeHtml(busName)}</div>
             <div class="popup-bus-dist">${escapeHtml(distText)}</div>
+            ${addrLine}
             <div class="popup-bus-status ${isDelayed ? 'delayed' : 'no-delay'}">${delayStatus}</div>
             <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lon}" target="_blank" class="popup-gmaps-link">
                 <svg viewBox="0 0 48 48" width="16" height="16" style="flex-shrink:0;">
@@ -2860,8 +4212,18 @@ function updateBusMarkerPopup(data, lat, lon, timeAgoText, speedVal) {
             </a>
         </div>
     `;
+    };
 
-    busMarker.setPopupContent(popupHtml);
+    busMarker.setPopupContent(buildPopupHtml(cachedGeo));
+    if (resolver && !cachedGeo && locKey) {
+        resolver.resolve(lat, lon).then((geo) => {
+            if (!geo || !busMarker) return;
+            const ll = busMarker.getLatLng();
+            if (ll && resolver.makeKey(ll.lat, ll.lng) === locKey) {
+                busMarker.setPopupContent(buildPopupHtml(geo));
+            }
+        });
+    }
 }
 
 /**
@@ -2880,4 +4242,11 @@ function quickSetAlarmForStop(stopId) {
             if (!destinationAlarm.active) alarmCard.classList.remove('alarm-armed');
         }, 1500);
     }
+}
+
+// Boot only after ALL top-level let/const declarations in this file are initialized
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootStudentDashboard);
+} else {
+    bootStudentDashboard();
 }

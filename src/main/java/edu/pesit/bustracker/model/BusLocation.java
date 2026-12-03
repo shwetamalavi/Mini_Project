@@ -9,6 +9,7 @@ public class BusLocation {
     private Integer busId;
     private BigDecimal latitude;
     private BigDecimal longitude;
+    private BigDecimal accuracy;
     private BigDecimal speed;
     private BigDecimal heading;
     private LocalDateTime timestamp;
@@ -39,6 +40,9 @@ public class BusLocation {
 
     public BigDecimal getLongitude() { return longitude; }
     public void setLongitude(BigDecimal longitude) { this.longitude = longitude; }
+
+    public BigDecimal getAccuracy() { return accuracy; }
+    public void setAccuracy(BigDecimal accuracy) { this.accuracy = accuracy; }
 
     public BigDecimal getSpeed() { return speed; }
     public void setSpeed(BigDecimal speed) { this.speed = speed; }

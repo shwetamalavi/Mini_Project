@@ -59,9 +59,9 @@ public class DataSeeder implements CommandLineRunner {
 
     private void checkAndUpgradeToPesitmShimoga() {
         try {
-            // Check if any stop is below latitude 13.5 (which indicates Bangalore ~12.9)
+            // Check if any stop is below latitude 13.05 (which indicates Bangalore ~12.9; Tiptur is ~13.22)
             Integer oldStopsCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM bus_stops WHERE latitude < 13.50000000", Integer.class
+                "SELECT COUNT(*) FROM bus_stops WHERE latitude < 13.05000000", Integer.class
             );
 
             if (oldStopsCount != null && oldStopsCount > 0) {
@@ -130,6 +130,8 @@ public class DataSeeder implements CommandLineRunner {
                 5, "KA-14-PES-105", "PESITM Bhadravathi Express 05", 55, "active");
         jdbcTemplate.update("INSERT INTO buses (id, bus_number, bus_name, capacity, status) VALUES (?, ?, ?, ?, ?)",
                 6, "KA-14-PES-106", "PESITM Tiptur Express 06", 55, "active");
+        jdbcTemplate.update("INSERT INTO buses (id, bus_number, bus_name, capacity, status) VALUES (?, ?, ?, ?, ?)",
+                10, "KA-14-PES-110", "PESITM Old Town Express 10", 55, "active");
     }
 
     private void seedRoutesAndStops() {
@@ -429,19 +431,21 @@ public class DataSeeder implements CommandLineRunner {
                 """, puParentId, ananyaStudentId, vinobhaStopId, pesStopId201);
             }
 
-            // 11. Ensure Route Management Schema Extensions & View
+            // 11. Ensure Route Management Schema Extensions & View (MySQL-safe column checks)
             try {
-                jdbcTemplate.execute("ALTER TABLE routes ADD COLUMN IF NOT EXISTS starting_point VARCHAR(100) DEFAULT NULL");
-                jdbcTemplate.execute("ALTER TABLE routes ADD COLUMN IF NOT EXISTS departure_time VARCHAR(20) DEFAULT '08:00 AM'");
-                jdbcTemplate.execute("ALTER TABLE routes ADD COLUMN IF NOT EXISTS estimated_arrival_time VARCHAR(20) DEFAULT '09:00 AM'");
-                jdbcTemplate.execute("ALTER TABLE routes ADD COLUMN IF NOT EXISTS status ENUM('active', 'inactive') DEFAULT 'active'");
-                jdbcTemplate.execute("ALTER TABLE routes ADD COLUMN IF NOT EXISTS assigned_bus_id INT DEFAULT NULL");
-                jdbcTemplate.execute("ALTER TABLE routes ADD COLUMN IF NOT EXISTS assigned_driver_id INT DEFAULT NULL");
+                ensureColumnExists("routes", "starting_point", "VARCHAR(100) DEFAULT NULL");
+                ensureColumnExists("routes", "departure_time", "VARCHAR(20) DEFAULT '08:00 AM'");
+                ensureColumnExists("routes", "estimated_arrival_time", "VARCHAR(20) DEFAULT '09:00 AM'");
+                ensureColumnExists("routes", "status", "ENUM('active', 'inactive') DEFAULT 'active'");
+                ensureColumnExists("routes", "assigned_bus_id", "INT DEFAULT NULL");
+                ensureColumnExists("routes", "assigned_driver_id", "INT DEFAULT NULL");
                 jdbcTemplate.execute("UPDATE routes SET starting_point = source WHERE starting_point IS NULL OR starting_point = ''");
 
-                jdbcTemplate.execute("ALTER TABLE buses ADD COLUMN IF NOT EXISTS assigned_route_id INT DEFAULT NULL");
-                jdbcTemplate.execute("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS assigned_bus_id INT DEFAULT NULL");
-                jdbcTemplate.execute("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS assigned_route_id INT DEFAULT NULL");
+                ensureColumnExists("buses", "assigned_route_id", "INT DEFAULT NULL");
+                ensureColumnExists("drivers", "assigned_bus_id", "INT DEFAULT NULL");
+                ensureColumnExists("drivers", "assigned_route_id", "INT DEFAULT NULL");
+                ensureColumnExists("bus_locations", "accuracy", "DECIMAL(8,2) DEFAULT NULL");
+                ensureColumnExists("trips", "broadcaster_session_id", "VARCHAR(128) DEFAULT NULL");
 
                 jdbcTemplate.execute("""
                     CREATE OR REPLACE VIEW route_stops AS
@@ -452,9 +456,139 @@ public class DataSeeder implements CommandLineRunner {
                 System.out.println("[Seeder] Note on route extensions: " + e.getMessage());
             }
 
+            // 12. Ensure Route 10 (Bhadravathi Old Town) and Bus 10 + clean route assignments exist
+            try {
+                Integer hasBus10 = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM buses WHERE id = 10 OR bus_number = 'KA-14-PES-110'", Integer.class);
+                if (hasBus10 == null || hasBus10 == 0) {
+                    jdbcTemplate.update("INSERT INTO buses (id, bus_number, bus_name, capacity, status, category, assigned_route_id) VALUES (10, 'KA-14-PES-110', 'PESITM Old Town Express 10', 55, 'active', 'college', 10)");
+                }
+                Integer hasRoute10 = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM routes WHERE id = 10", Integer.class);
+                if (hasRoute10 == null || hasRoute10 == 0) {
+                    jdbcTemplate.update("""
+                        INSERT INTO routes (id, route_name, source, starting_point, destination, departure_time, estimated_arrival_time, status, assigned_bus_id, assigned_driver_id, description, total_distance_km, category)
+                        VALUES (10, 'Route 10: Old town (Bhadravathi)', 'Siddharudha nagar', 'Siddharudha nagar', 'PESITM Campus, Sagar Road', '06:41 AM', '07:45 AM', 'active', 10, 2,
+                                'Bhadravathi Old Town via Siddharudha nagar, Kanchibaglu, Hosmane, Rangappa Circle, Halappa Circle, KSRTC, Kadadakatte, Machenahalli, Nidige, Malavagoppa, Harige to PESITM Campus', 40.70, 'college')
+                    """);
+                    Object[][] route10Stops = new Object[][]{
+                        {"Siddharudha nagar", 13.84420000, 75.70950000, 1},
+                        {"Kanchibaglu", 13.84600000, 75.70820000, 2},
+                        {"Hosmane last circle", 13.85550000, 75.70100000, 3},
+                        {"Hosmane tamil school", 13.85420000, 75.70220000, 4},
+                        {"Hosmane bhovi colony(Temple)", 13.85280000, 75.70350000, 5},
+                        {"Rangappa Circle", 13.85110000, 75.70470000, 6},
+                        {"Madhavchari circle", 13.84750000, 75.70300000, 7},
+                        {"Market", 13.84520000, 75.70160000, 8},
+                        {"Halappa Circle", 13.84310000, 75.70030000, 9},
+                        {"KSRTC bus stand", 13.84358800, 75.70318500, 10},
+                        {"Hutta stop", 13.84591200, 75.69350000, 11},
+                        {"Vidhyadhiraja (ITI)", 13.84946300, 75.68377700, 12},
+                        {"kadada katte", 13.85411300, 75.68154500, 13},
+                        {"Bilki cross", 13.85842800, 75.67550000, 14},
+                        {"JD katte", 13.86746100, 75.67136900, 15},
+                        {"Old JD katte", 13.87244500, 75.66335700, 16},
+                        {"Dairy", 13.88107800, 75.65655700, 17},
+                        {"Machenhalli (KEONICS)", 13.88572400, 75.64774100, 18},
+                        {"Bidre (malnad hsptl)", 13.88749200, 75.64443100, 19},
+                        {"Nidge", 13.88723400, 75.63002600, 20},
+                        {"Jail road (sogane cross)", 13.89250000, 75.62550000, 21},
+                        {"Malavagoppa Bakery", 13.89862600, 75.62203300, 22},
+                        {"Malavagoppa temple", 13.90220000, 75.61650000, 23},
+                        {"Sugar Factory", 13.90750000, 75.60950000, 24},
+                        {"Harige", 13.91117800, 75.60175300, 25},
+                        {"PESITM Campus Main Gate (Sagar Road)", 13.96150000, 75.50820000, 26}
+                    };
+                    for (Object[] st : route10Stops) {
+                        jdbcTemplate.update("INSERT INTO bus_stops (route_id, stop_name, latitude, longitude, stop_order) VALUES (10, ?, ?, ?, ?)",
+                                st[0], BigDecimal.valueOf((Double) st[1]), BigDecimal.valueOf((Double) st[2]), st[3]);
+                    }
+                    System.out.println("[Seeder] Added Route 10 (Old town Bhadravathi) with 26 sequential stops.");
+                }
+            } catch (Exception e) {
+                System.out.println("[Seeder] Note on Route 10 seeding: " + e.getMessage());
+            }
+
+            // 13. Canonical Stop Catalog (master_stops) to reuse stops and avoid duplicate bus stop records
+            try {
+                jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS master_stops (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        stop_name VARCHAR(150) NOT NULL,
+                        normalized_name VARCHAR(150) NOT NULL UNIQUE,
+                        latitude DECIMAL(10, 8) NOT NULL,
+                        longitude DECIMAL(11, 8) NOT NULL,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+                ensureColumnExists("bus_stops", "catalog_stop_id", "INT DEFAULT NULL");
+
+                jdbcTemplate.execute("""
+                    INSERT IGNORE INTO master_stops (stop_name, normalized_name, latitude, longitude)
+                    SELECT MIN(stop_name), LOWER(TRIM(stop_name)), AVG(latitude), AVG(longitude)
+                    FROM bus_stops
+                    WHERE stop_name IS NOT NULL AND TRIM(stop_name) <> ''
+                    GROUP BY LOWER(TRIM(stop_name))
+                """);
+
+                // Ensure all 26 Bhadravathi Route 10 (Old town) stops exist in master_stops for From/Destination search
+                Object[][] oldTownMasterStops = new Object[][]{
+                    {"Siddharudha nagar", 13.84420000, 75.70950000},
+                    {"Kanchibaglu", 13.84600000, 75.70820000},
+                    {"Hosmane last circle", 13.85550000, 75.70100000},
+                    {"Hosmane tamil school", 13.85420000, 75.70220000},
+                    {"Hosmane bhovi colony(Temple)", 13.85280000, 75.70350000},
+                    {"Rangappa Circle", 13.85110000, 75.70470000},
+                    {"Madhavchari circle", 13.84750000, 75.70300000},
+                    {"Market", 13.84520000, 75.70160000},
+                    {"Halappa Circle", 13.84310000, 75.70030000},
+                    {"KSRTC bus stand", 13.84358800, 75.70318500},
+                    {"Hutta stop", 13.84591200, 75.69350000},
+                    {"Vidhyadhiraja (ITI)", 13.84946300, 75.68377700},
+                    {"kadada katte", 13.85411300, 75.68154500},
+                    {"Bilki cross", 13.85842800, 75.67550000},
+                    {"JD katte", 13.86746100, 75.67136900},
+                    {"Old JD katte", 13.87244500, 75.66335700},
+                    {"Dairy", 13.88107800, 75.65655700},
+                    {"Machenhalli (KEONICS)", 13.88572400, 75.64774100},
+                    {"Bidre (malnad hsptl)", 13.88749200, 75.64443100},
+                    {"Nidge", 13.88723400, 75.63002600},
+                    {"Jail road (sogane cross)", 13.89250000, 75.62550000},
+                    {"Malavagoppa Bakery", 13.89862600, 75.62203300},
+                    {"Malavagoppa temple", 13.90220000, 75.61650000},
+                    {"Sugar Factory", 13.90750000, 75.60950000},
+                    {"Harige", 13.91117800, 75.60175300},
+                    {"PESITM Campus Main Gate (Sagar Road)", 13.96150000, 75.50820000}
+                };
+                for (Object[] st : oldTownMasterStops) {
+                    String sName = (String) st[0];
+                    jdbcTemplate.update(
+                        "INSERT IGNORE INTO master_stops (stop_name, normalized_name, latitude, longitude) VALUES (?, ?, ?, ?)",
+                        sName, sName.toLowerCase(), BigDecimal.valueOf((Double) st[1]), BigDecimal.valueOf((Double) st[2])
+                    );
+                }
+
+                jdbcTemplate.execute("""
+                    UPDATE bus_stops bs
+                    JOIN master_stops ms ON LOWER(TRIM(bs.stop_name)) = ms.normalized_name
+                    SET bs.catalog_stop_id = ms.id
+                    WHERE bs.catalog_stop_id IS NULL
+                """);
+            } catch (Exception e) {
+                System.out.println("[Seeder] Note on master_stops catalog: " + e.getMessage());
+            }
+
             System.out.println("[Seeder] School & PU Bus module schema and initial data ready!");
         } catch (Exception e) {
             System.err.println("[Seeder School/PU Notice]: " + e.getMessage());
+        }
+    }
+
+    private void ensureColumnExists(String tableName, String columnName, String columnDefinition) {
+        Integer exists = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+            Integer.class, tableName, columnName
+        );
+        if (exists == null || exists == 0) {
+            jdbcTemplate.execute("ALTER TABLE " + tableName + " ADD COLUMN " + columnName + " " + columnDefinition);
         }
     }
 

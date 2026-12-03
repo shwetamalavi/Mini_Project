@@ -23,7 +23,7 @@
             border-radius: 12px;
             box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
             border: 1px solid #d1d5db;
-            overflow: hidden;
+            overflow: visible;
             margin-bottom: 2rem;
             position: relative;
         }
@@ -32,6 +32,7 @@
             background: #1565c0;
             color: #ffffff;
             padding: 0.85rem 1.4rem;
+            border-radius: 11px 11px 0 0;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -79,6 +80,12 @@
         .wmt-card-body {
             background: #ffffff;
             padding: 0;
+            border-radius: 0 0 11px 11px;
+        }
+
+        .wmt-action-strip {
+            border-radius: 0 0 11px 11px;
+            overflow: hidden;
         }
 
         .wmt-route-box {
@@ -132,9 +139,27 @@
         .wmt-input-field {
             flex: 1;
             display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.1rem;
+            overflow: visible;
+            position: relative;
+        }
+
+        .wmt-field-tag {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #64748b;
+            line-height: 1.1;
+        }
+
+        .wmt-input-inline {
+            display: flex;
             align-items: center;
             gap: 0.35rem;
-            overflow: hidden;
+            width: 100%;
         }
 
         .wmt-cursor-bar {
@@ -156,13 +181,117 @@
             outline: none;
             background: transparent;
             font-family: 'Inter', sans-serif;
-            font-size: 1.15rem;
+            font-size: 1.08rem;
             font-weight: 500;
             color: #212121;
+            cursor: text;
+            padding: 0.35rem 0;
+            text-overflow: ellipsis;
+        }
+
+        .wmt-select::placeholder {
+            color: #94a3b8;
+            font-weight: 400;
+        }
+
+        .wmt-dropdown-toggle {
+            background: transparent;
+            border: none;
+            color: #64748b;
+            font-size: 0.85rem;
             cursor: pointer;
-            appearance: none;
-            -webkit-appearance: none;
-            padding: 0.4rem 0;
+            padding: 0.35rem 0.45rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+
+        .wmt-dropdown-toggle:hover {
+            background: #f1f5f9;
+            color: #0f172a;
+        }
+
+        .wmt-stop-dropdown {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: -4px;
+            right: -40px;
+            max-height: 270px;
+            overflow-y: auto;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            box-shadow: 0 14px 32px rgba(15, 23, 42, 0.2);
+            z-index: 1200;
+            display: none;
+        }
+
+        .wmt-stop-dropdown.open {
+            display: block;
+        }
+
+        .wmt-stop-group-hdr {
+            padding: 0.4rem 0.75rem;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #64748b;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            position: sticky;
+            top: 0;
+        }
+
+        .wmt-stop-opt {
+            padding: 0.55rem 0.75rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            border-bottom: 1px solid #f1f5f9;
+            transition: background 0.12s ease;
+        }
+
+        .wmt-stop-opt:hover, .wmt-stop-opt.active {
+            background: #eff6ff;
+        }
+
+        .wmt-stop-opt-title {
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: #0f172a;
+        }
+
+        .wmt-stop-opt-sub {
+            font-size: 0.74rem;
+            color: #64748b;
+        }
+
+        body.dark-theme .wmt-stop-dropdown {
+            background: #1e293b !important;
+            border-color: #334155 !important;
+        }
+
+        body.dark-theme .wmt-stop-group-hdr {
+            background: #0f172a !important;
+            color: #94a3b8 !important;
+            border-color: #334155 !important;
+        }
+
+        body.dark-theme .wmt-stop-opt {
+            border-color: #334155 !important;
+        }
+
+        body.dark-theme .wmt-stop-opt:hover {
+            background: #334155 !important;
+        }
+
+        body.dark-theme .wmt-stop-opt-title {
+            color: #f8fafc !important;
         }
 
         .wmt-select:disabled {
@@ -706,6 +835,21 @@
             opacity: 1 !important;
             visibility: visible !important;
         }
+        .leaflet-tooltip.stop-map-label-pill {
+            background: rgba(255, 255, 255, 0.96) !important;
+            color: #0f172a !important;
+            border: 1.5px solid #2563eb !important;
+            border-radius: 6px !important;
+            padding: 2px 6px !important;
+            font-size: 11px !important;
+            font-weight: 700 !important;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22) !important;
+            white-space: nowrap !important;
+            pointer-events: none !important;
+        }
+        .leaflet-tooltip.stop-map-label-pill::before {
+            display: none !important;
+        }
     </style>
 </head>
 <body>
@@ -726,9 +870,9 @@
                     </div>
                 </div>
 
-                <div class="d-flex align-items-center gap-2">
-                    <!-- Preserved in DOM for seamless JavaScript state & active bus synchronization -->
-                    <select id="busSelect" class="form-control" style="display: none;" onchange="onBusChange(this.value)">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <!-- Direct Active Bus Selector synced live with Driver active trips -->
+                    <select id="busSelect" class="form-control form-control-sm" style="max-width: 240px; font-weight: 600; border: 1.5px solid #cbd5e1; border-radius: 8px;" title="Select Bus to Track Live" onchange="onBusChange(this.value)">
                         <option th:each="bus : ${buses}" 
                                 th:value="${bus.id}" 
                                 th:data-active="${bus.activeTripId != null ? 'true' : 'false'}"
@@ -813,26 +957,25 @@
 
                         <!-- Center Inputs Column -->
                         <div class="wmt-inputs-col">
-                            <!-- Top Row: From -->
+                            <!-- Top Row: Starting Location (Select OR Type) -->
                             <div class="wmt-input-row top-row">
                                 <div class="wmt-input-field">
-                                    <div class="wmt-cursor-bar"></div>
-                                    <select id="boardingPointSelect" class="wmt-select" onchange="onBoardingPointChange(this.value)">
-                                        <option value="" disabled selected>From Station</option>
-                                        <option value="Shivamogga KSRTC Bus Stand">Shivamogga KSRTC Bus Stand</option>
-                                        <option value="Shivamogga Town Railway Station">Shivamogga Town Railway Station</option>
-                                        <option value="Vidyanagar">Vidyanagar</option>
-                                        <option value="Arenakoppa">Arenakoppa</option>
-                                        <option value="Bhadravathi">Bhadravathi</option>
-                                        <option value="Tiptur (Manchenahalli Cross)">Tiptur (Manchenahalli Cross)</option>
-                                        <option value="Tiptur">Tiptur</option>
-                                        <option value="Arsikere">Arsikere</option>
-                                        <option value="Kadur">Kadur</option>
-                                        <option value="Tarikere">Tarikere</option>
-                                        <option value="PESITM Campus">PESITM Campus</option>
-                                    </select>
+                                    <label for="boardingPointSelect" class="wmt-field-tag">Starting Location (Select or Type)</label>
+                                    <div class="wmt-input-inline">
+                                        <div class="wmt-cursor-bar"></div>
+                                        <input type="text" id="boardingPointSelect" class="wmt-select"
+                                               placeholder="Select or type starting stop..."
+                                               autocomplete="off"
+                                               onfocus="openStopCombobox('from')"
+                                               oninput="onStopComboboxInput('from', this.value)"
+                                               onkeydown="onStopComboboxKeydown(event, 'from')">
+                                    </div>
+                                    <div id="fromStopDropdown" class="wmt-stop-dropdown"></div>
                                 </div>
-                                <button type="button" class="wmt-clear-btn" onclick="clearFromInput()" title="Clear From">
+                                <button type="button" class="wmt-dropdown-toggle" onclick="toggleStopCombobox('from')" title="Show all stops">
+                                    <i class="fa-solid fa-chevron-down"></i>
+                                </button>
+                                <button type="button" class="wmt-clear-btn" onclick="clearFromInput()" title="Clear Starting Location">
                                     <i class="fa-solid fa-xmark"></i>
                                 </button>
                             </div>
@@ -840,25 +983,25 @@
                             <!-- Divider Line -->
                             <div class="wmt-divider-line"></div>
 
-                            <!-- Bottom Row: To -->
+                            <!-- Bottom Row: Destination (Select OR Type) -->
                             <div class="wmt-input-row bottom-row">
                                 <div class="wmt-input-field">
-                                    <select id="destinationSelect" class="wmt-select" onchange="onDestinationChange(this.value)">
-                                        <option value="" disabled selected>To Station</option>
-                                        <option value="PESITM Campus" selected>PESITM Campus</option>
-                                        <option value="Shivamogga KSRTC Bus Stand">Shivamogga KSRTC Bus Stand</option>
-                                        <option value="Shivamogga Town Railway Station">Shivamogga Town Railway Station</option>
-                                        <option value="Vidyanagar">Vidyanagar</option>
-                                        <option value="Arenakoppa">Arenakoppa</option>
-                                        <option value="Bhadravathi">Bhadravathi</option>
-                                        <option value="Tiptur (Manchenahalli Cross)">Tiptur (Manchenahalli Cross)</option>
-                                        <option value="Tiptur">Tiptur</option>
-                                        <option value="Arsikere">Arsikere</option>
-                                        <option value="Kadur">Kadur</option>
-                                        <option value="Tarikere">Tarikere</option>
-                                    </select>
+                                    <label for="destinationSelect" class="wmt-field-tag">Destination (Select or Type)</label>
+                                    <div class="wmt-input-inline">
+                                        <input type="text" id="destinationSelect" class="wmt-select"
+                                               value="PESITM Campus"
+                                               placeholder="Select or type destination stop..."
+                                               autocomplete="off"
+                                               onfocus="openStopCombobox('to')"
+                                               oninput="onStopComboboxInput('to', this.value)"
+                                               onkeydown="onStopComboboxKeydown(event, 'to')">
+                                    </div>
+                                    <div id="toStopDropdown" class="wmt-stop-dropdown"></div>
                                 </div>
-                                <button type="button" class="wmt-clear-btn" onclick="clearToInput()" title="Clear To">
+                                <button type="button" class="wmt-dropdown-toggle" onclick="toggleStopCombobox('to')" title="Show all stops">
+                                    <i class="fa-solid fa-chevron-down"></i>
+                                </button>
+                                <button type="button" class="wmt-clear-btn" onclick="clearToInput()" title="Clear Destination">
                                     <i class="fa-solid fa-xmark"></i>
                                 </button>
                             </div>
@@ -1122,9 +1265,9 @@
                                 <span class="info-label"><i class="fa-solid fa-route"></i> Assigned Route:</span>
                                 <span class="info-value font-semibold text-primary" id="dispRouteName">Not on active trip</span>
                             </div>
-                            <div class="info-row">
+                            <div class="info-row" style="align-items: flex-start;">
                                 <span class="info-label"><i class="fa-solid fa-location-dot"></i> Bus Location:</span>
-                                <span class="info-value font-mono" id="dispBusLocation">Location unavailable</span>
+                                <span class="info-value" id="dispBusLocation" style="text-align: right; max-width: 68%; line-height: 1.35;">Location unavailable</span>
                             </div>
                             <div class="info-divider"></div>
                             <div class="info-row">
@@ -1303,12 +1446,15 @@
         <!-- Full Map View Canvas -->
         <div id="busMap" class="map-fullscreen-canvas"></div>
 
-        <!-- Floating Map Utility Buttons (Recenter / Fit Bounds) -->
+        <!-- Floating Map Utility Buttons (Recenter / Fit Bounds / Show All Routes) -->
         <div class="map-overlay-controls">
+            <button class="map-control-btn" id="btnToggleAllRoutesMap" onclick="toggleAllRoutesOnStudentMap()" title="Show or Hide All College Routes &amp; Stops">
+                <i class="fa-solid fa-layer-group"></i> <span id="lblAllRoutesMap">All Routes: ON</span>
+            </button>
             <button class="map-control-btn" onclick="recenterMap()" title="Center on Bus">
                 <i class="fa-solid fa-location-crosshairs"></i> Center Bus
             </button>
-            <button class="map-control-btn" onclick="fitRouteBounds()" title="Fit Route in View">
+            <button class="map-control-btn" onclick="fitRouteBounds()" title="Fit Active Route in View">
                 <i class="fa-solid fa-route"></i> Fit Route
             </button>
         </div>
@@ -1829,7 +1975,13 @@
         /*]]>*/
     </script>
 
+    <!-- Firebase Realtime Database SDK & Shared GPS Sync Layer -->
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+    <script src="/js/location_label.js?v=61"></script>
+    <script src="/js/firebase_gps_sync.js?v=61"></script>
+
     <!-- Student Dashboard Map & Tracking Logic with Cache-Busting Version Query -->
-    <script src="/js/student_map.js?v=51"></script>
+    <script src="/js/student_map.js?v=63"></script>
 </body>
 </html>

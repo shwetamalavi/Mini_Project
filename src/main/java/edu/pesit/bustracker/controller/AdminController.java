@@ -164,6 +164,128 @@ public class AdminController {
         return "redirect:/admin/dashboard?tab=drivers";
     }
 
+    @PostMapping("/driver/unassign/{id}")
+    public String unassignDriverRoute(@PathVariable("id") int id, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+        try {
+            driverDao.unassignDriver(id);
+            redirectAttributes.addFlashAttribute("success", "Driver unassigned from route.");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Unassign failed: " + e.getMessage());
+        }
+        return "redirect:/admin/dashboard?tab=drivers";
+    }
+
+    @PostMapping("/driver/assign-route")
+    public String assignRouteToDriver(@RequestParam("driver_id") int driverId,
+                                      @RequestParam(value = "bus_id", required = false) Integer busId,
+                                      @RequestParam("starting_point") String startingPoint,
+                                      @RequestParam("destination") String destination,
+                                      @RequestParam(value = "matched_route_id", required = false) Integer matchedRouteId,
+                                      @RequestParam(value = "is_full_forward", defaultValue = "false") boolean isFullForward,
+                                      @RequestParam(value = "return_tab", defaultValue = "drivers") String returnTab,
+                                      @RequestParam(value = "stop_names", required = false) List<String> stopNames,
+                                      @RequestParam(value = "stop_lats", required = false) List<BigDecimal> stopLats,
+                                      @RequestParam(value = "stop_lons", required = false) List<BigDecimal> stopLons,
+                                      HttpSession session, RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+        String targetTab = "assign-driver".equals(returnTab) ? "assign-driver" : "drivers";
+        try {
+            String start = startingPoint != null ? startingPoint.trim() : "";
+            String dest = destination != null ? destination.trim() : "";
+            if (start.isBlank() || dest.isBlank()) {
+                redirectAttributes.addFlashAttribute("error", "Starting location and destination are required.");
+                return "redirect:/admin/dashboard?tab=" + targetTab;
+            }
+
+            // Re-resolve stored stops on backend if none were submitted
+            List<Map<String, Object>> autoStops = List.of();
+            if (stopNames == null || stopNames.isEmpty()) {
+                Map<String, Object> resolved = routeDao.resolveStopsBetweenEndpoints(start, dest);
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> sList = (List<Map<String, Object>>) resolved.get("stops");
+                if (sList != null) autoStops = sList;
+                if (matchedRouteId == null && resolved.get("matchedRouteId") instanceof Number n) {
+                    matchedRouteId = n.intValue();
+                }
+                if (Boolean.TRUE.equals(resolved.get("isFullForwardRoute"))) {
+                    isFullForward = true;
+                }
+            }
+
+            int targetRouteId = -1;
+            int loadedStopCount = 0;
+
+            if (matchedRouteId != null && isFullForward) {
+                Route existing = routeDao.findById(matchedRouteId);
+                if (existing != null) {
+                    targetRouteId = existing.getId();
+                    Integer effectiveBusId = (busId != null && busId > 0) ? busId : existing.getAssignedBusId();
+                    routeDao.updateRoute(
+                        existing.getId(), existing.getRouteName(),
+                        existing.getStartingPoint() != null ? existing.getStartingPoint() : existing.getSource(),
+                        existing.getDestination(), existing.getDepartureTime(), existing.getEstimatedArrivalTime(),
+                        "active", effectiveBusId, driverId, existing.getDescription(), existing.getTotalDistanceKm(),
+                        existing.getCategory() != null ? existing.getCategory() : "college"
+                    );
+                    loadedStopCount = existing.getStops() != null ? existing.getStops().size() : 0;
+                }
+            }
+
+            if (targetRouteId <= 0) {
+                Route sameEndpoints = routeDao.findRouteByEndpoints(start, dest);
+                if (sameEndpoints != null && (sameEndpoints.getAssignedDriverId() == null || sameEndpoints.getAssignedDriverId() == driverId)) {
+                    targetRouteId = sameEndpoints.getId();
+                    Integer effectiveBusId = (busId != null && busId > 0) ? busId : sameEndpoints.getAssignedBusId();
+                    routeDao.updateRoute(
+                        sameEndpoints.getId(), sameEndpoints.getRouteName(), start, dest,
+                        sameEndpoints.getDepartureTime(), sameEndpoints.getEstimatedArrivalTime(),
+                        "active", effectiveBusId, driverId, sameEndpoints.getDescription(),
+                        sameEndpoints.getTotalDistanceKm(), sameEndpoints.getCategory() != null ? sameEndpoints.getCategory() : "college"
+                    );
+                    loadedStopCount = sameEndpoints.getStops() != null ? sameEndpoints.getStops().size() : 0;
+                } else {
+                    String routeName = routeDao.makeUniqueRouteName(start + " to " + dest);
+                    targetRouteId = routeDao.createRoute(
+                        routeName, start, dest, "08:00 AM", "09:00 AM", "active",
+                        busId, driverId, "Auto-assigned corridor route", BigDecimal.ZERO, "college"
+                    );
+                    if (stopNames != null && !stopNames.isEmpty()) {
+                        java.util.Set<String> seen = new java.util.HashSet<>();
+                        int order = 1;
+                        for (int i = 0; i < stopNames.size(); i++) {
+                            String sn = stopNames.get(i);
+                            if (sn != null && !sn.isBlank() && seen.add(sn.trim().toLowerCase())) {
+                                BigDecimal lat = (stopLats != null && i < stopLats.size() && stopLats.get(i) != null) ? stopLats.get(i) : BigDecimal.ZERO;
+                                BigDecimal lon = (stopLons != null && i < stopLons.size() && stopLons.get(i) != null) ? stopLons.get(i) : BigDecimal.ZERO;
+                                routeDao.createStop(targetRouteId, sn.trim(), lat, lon, order++);
+                                loadedStopCount++;
+                            }
+                        }
+                    } else if (!autoStops.isEmpty()) {
+                        int order = 1;
+                        for (Map<String, Object> st : autoStops) {
+                            routeDao.createStop(
+                                targetRouteId,
+                                String.valueOf(st.get("stopName")),
+                                (BigDecimal) st.get("latitude"),
+                                (BigDecimal) st.get("longitude"),
+                                order++
+                            );
+                            loadedStopCount++;
+                        }
+                    }
+                }
+            }
+
+            redirectAttributes.addFlashAttribute("success",
+                "Route (" + start + " -> " + dest + ") assigned to driver with " + loadedStopCount + " stops loaded automatically.");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to assign route: " + e.getMessage());
+        }
+        return "redirect:/admin/dashboard?tab=" + targetTab;
+    }
+
     @PostMapping("/driver/edit/{id}")
     public String editDriver(@PathVariable("id") int id,
                              @RequestParam("full_name") String fullName,
@@ -240,10 +362,11 @@ public class AdminController {
 
     // Routes & Stops Management
     @PostMapping("/route/add")
-    public String addRoute(@RequestParam("route_name") String routeName,
+    public String addRoute(@RequestParam(value = "route_name", required = false) String routeName,
                            @RequestParam(value = "starting_point", required = false) String startingPoint,
                            @RequestParam(value = "source", required = false) String source,
-                           @RequestParam("destination") String destination,
+                           @RequestParam(value = "destination", required = false) String destination,
+                           @RequestParam(value = "auto_name", defaultValue = "false") boolean autoName,
                            @RequestParam(value = "departure_time", defaultValue = "08:00 AM") String departureTime,
                            @RequestParam(value = "estimated_arrival_time", defaultValue = "09:00 AM") String estimatedArrivalTime,
                            @RequestParam(value = "status", defaultValue = "active") String status,
@@ -257,18 +380,32 @@ public class AdminController {
                            HttpSession session, RedirectAttributes redirectAttributes) {
         if (!isAdmin(session)) return "redirect:/login";
         try {
-            if (routeName == null || routeName.isBlank()) {
-                redirectAttributes.addFlashAttribute("error", "Route Name is required.");
-                return "redirect:/admin/dashboard?tab=routes";
-            }
             String start = (startingPoint != null && !startingPoint.isBlank()) ? startingPoint.trim() : (source != null ? source.trim() : "");
-            if (start.isBlank()) {
-                redirectAttributes.addFlashAttribute("error", "Starting Point is required.");
+            String dest = (destination != null && !destination.isBlank()) ? destination.trim() : "";
+
+            if (start.isBlank() && stopNames != null && !stopNames.isEmpty() && stopNames.get(0) != null) {
+                start = stopNames.get(0).trim();
+            }
+            if (dest.isBlank() && stopNames != null && stopNames.size() >= 2 && stopNames.get(stopNames.size() - 1) != null) {
+                dest = stopNames.get(stopNames.size() - 1).trim();
+            }
+
+            if (start.isBlank() || dest.isBlank()) {
+                redirectAttributes.addFlashAttribute("error", "Please add at least 2 stops before saving.");
                 return "redirect:/admin/dashboard?tab=routes";
             }
-            if (destination == null || destination.isBlank()) {
-                redirectAttributes.addFlashAttribute("error", "Destination is required.");
-                return "redirect:/admin/dashboard?tab=routes";
+
+            String finalRouteName;
+            if (routeName == null || routeName.isBlank()) {
+                finalRouteName = routeDao.makeUniqueRouteName(start + " to " + dest);
+            } else if (autoName) {
+                finalRouteName = routeDao.makeUniqueRouteName(routeName.trim());
+            } else {
+                if (routeDao.routeNameExists(routeName)) {
+                    redirectAttributes.addFlashAttribute("error", "A route named '" + routeName.trim() + "' already exists. Please use a unique Route Name.");
+                    return "redirect:/admin/dashboard?tab=routes";
+                }
+                finalRouteName = routeName.trim();
             }
 
             if (departureTime == null || departureTime.isBlank()) departureTime = "08:00 AM";
@@ -276,22 +413,27 @@ public class AdminController {
             if (status == null || status.isBlank()) status = "active";
             if (distanceKm == null) distanceKm = BigDecimal.ZERO;
 
-            int newRouteId = routeDao.createRoute(routeName.trim(), start, destination.trim(), departureTime.trim(), estimatedArrivalTime.trim(), status, assignedBusId, assignedDriverId, description, distanceKm, "college");
+            int newRouteId = routeDao.createRoute(finalRouteName, start, dest, departureTime.trim(), estimatedArrivalTime.trim(), status, assignedBusId, assignedDriverId, description, distanceKm, "college");
             
-            // Add initial sequenced stops if provided in the dynamic stops table
+            // Add initial sequenced stops, deduplicating within the route and linking canonical catalog records
             if (stopNames != null && !stopNames.isEmpty()) {
+                java.util.Set<String> seenStops = new java.util.HashSet<>();
                 int order = 1;
                 for (int i = 0; i < stopNames.size(); i++) {
                     String sName = stopNames.get(i);
                     if (sName != null && !sName.isBlank()) {
+                        String clean = sName.trim();
+                        if (!seenStops.add(clean.toLowerCase())) {
+                            continue;
+                        }
                         BigDecimal lat = (stopLats != null && i < stopLats.size() && stopLats.get(i) != null) ? stopLats.get(i) : BigDecimal.ZERO;
                         BigDecimal lon = (stopLons != null && i < stopLons.size() && stopLons.get(i) != null) ? stopLons.get(i) : BigDecimal.ZERO;
-                        routeDao.createStop(newRouteId, sName.trim(), lat, lon, order++);
+                        routeDao.createStop(newRouteId, clean, lat, lon, order++);
                     }
                 }
             }
 
-            redirectAttributes.addFlashAttribute("success", "Route '" + routeName + "' created with sequenced stops and assigned successfully.");
+            redirectAttributes.addFlashAttribute("success", "Route '" + finalRouteName + "' and its stops saved successfully.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Route creation failed: " + e.getMessage());
         }

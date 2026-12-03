@@ -11,6 +11,7 @@ public class Trip {
     private LocalDateTime endTime;
     private String status; // active, completed, cancelled
     private String notes;
+    private String broadcasterSessionId;
 
     // Joined descriptive fields
     private String busNumber;
@@ -47,6 +48,9 @@ public class Trip {
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
 
+    public String getBroadcasterSessionId() { return broadcasterSessionId; }
+    public void setBroadcasterSessionId(String broadcasterSessionId) { this.broadcasterSessionId = broadcasterSessionId; }
+
     public String getBusNumber() { return busNumber; }
     public void setBusNumber(String busNumber) { this.busNumber = busNumber; }
 
@@ -77,4 +81,5 @@ public class Trip {
     public String getDriver_name() { return driverName; }
     public String getDriver_phone() { return driverPhone; }
     public String getRoute_name() { return routeName; }
+    public String getBroadcaster_session_id() { return broadcasterSessionId; }
 }

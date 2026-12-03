@@ -10,6 +10,10 @@ import edu.pesit.bustracker.model.BusStop;
 import edu.pesit.bustracker.model.Driver;
 import edu.pesit.bustracker.model.Route;
 import edu.pesit.bustracker.model.Trip;
+import edu.pesit.bustracker.service.LiveLocationStreamService;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -31,18 +35,21 @@ public class DriverController {
     private final RouteDao routeDao;
     private final TripDao tripDao;
     private final LocationDao locationDao;
+    private final LiveLocationStreamService liveLocationStreamService;
 
     public DriverController(DriverDao driverDao, BusDao busDao, RouteDao routeDao, TripDao tripDao,
-            LocationDao locationDao) {
+            LocationDao locationDao, LiveLocationStreamService liveLocationStreamService) {
         this.driverDao = driverDao;
         this.busDao = busDao;
         this.routeDao = routeDao;
         this.tripDao = tripDao;
         this.locationDao = locationDao;
+        this.liveLocationStreamService = liveLocationStreamService;
     }
 
     @GetMapping("/dashboard")
-    public String dashboard(HttpSession session, Model model, RedirectAttributes redirectAttributes) {
+    public String dashboard(HttpServletRequest request, HttpServletResponse response,
+            HttpSession session, Model model, RedirectAttributes redirectAttributes) {
         String role = (String) session.getAttribute("role");
         Integer userId = (Integer) session.getAttribute("user_id");
 
@@ -58,6 +65,9 @@ public class DriverController {
         }
 
         Trip activeTrip = tripDao.findActiveTripByDriver(driver.getId());
+        String sessionToken = ensureBroadcasterToken(request, response, session);
+        boolean isBroadcasterOwner = activeTrip != null
+                && sessionToken.equals(activeTrip.getBroadcasterSessionId());
         List<Bus> availableBuses = busDao.findAllBuses("active");
         List<Route> routes = routeDao.findAllRoutes();
         List<Trip> recentTrips = tripDao.findTripHistoryByDriver(driver.getId(), 5);
@@ -72,6 +82,8 @@ public class DriverController {
 
         model.addAttribute("driver", driver);
         model.addAttribute("active_trip", activeTrip);
+        model.addAttribute("is_broadcaster_owner", isBroadcasterOwner);
+        model.addAttribute("broadcaster_session_id", sessionToken);
         model.addAttribute("assigned_route_stops", assignedRouteStops);
         model.addAttribute("active_trip_stops", activeTripStops);
         model.addAttribute("buses", availableBuses);
@@ -83,17 +95,51 @@ public class DriverController {
         return "driver_dashboard";
     }
 
+    private Driver resolveAuthenticatedDriver(HttpSession session) {
+        String role = (String) session.getAttribute("role");
+        Integer userId = (Integer) session.getAttribute("user_id");
+        if (role == null || !"driver".equalsIgnoreCase(role) || userId == null) {
+            return null;
+        }
+        Driver driver = driverDao.findByUserId(userId);
+        if (driver != null) {
+            session.setAttribute("driver_id", driver.getId());
+        }
+        return driver;
+    }
+
+    private String ensureBroadcasterToken(HttpServletRequest request, HttpServletResponse response, HttpSession session) {
+        if (request != null && request.getCookies() != null) {
+            for (Cookie c : request.getCookies()) {
+                if ("TRANSITX_DEVICE_ID".equals(c.getName()) && c.getValue() != null && !c.getValue().isBlank()) {
+                    session.setAttribute("broadcaster_token", c.getValue());
+                    return c.getValue();
+                }
+            }
+        }
+        Object existing = session.getAttribute("broadcaster_token");
+        String token = (existing != null && !existing.toString().isBlank())
+                ? existing.toString()
+                : java.util.UUID.randomUUID().toString();
+        session.setAttribute("broadcaster_token", token);
+        if (response != null) {
+            Cookie cookie = new Cookie("TRANSITX_DEVICE_ID", token);
+            cookie.setPath("/");
+            cookie.setMaxAge(30 * 24 * 60 * 60);
+            response.addCookie(cookie);
+        }
+        return token;
+    }
+
     @PostMapping("/start-trip")
     @ResponseBody
     public ResponseEntity<Map<String, Object>> startTrip(@RequestBody Map<String, Object> payload,
-            HttpSession session) {
+            HttpServletRequest request, HttpServletResponse response, HttpSession session) {
         Map<String, Object> resp = new HashMap<>();
-        String role = (String) session.getAttribute("role");
-        Integer driverId = (Integer) session.getAttribute("driver_id");
-
-        if (role == null || !"driver".equalsIgnoreCase(role) || driverId == null) {
+        Driver driver = resolveAuthenticatedDriver(session);
+        if (driver == null) {
             resp.put("success", false);
-            resp.put("error", "Unauthorized. Driver login required.");
+            resp.put("error", "Unauthorized. Authenticated driver login required.");
             return ResponseEntity.status(401).body(resp);
         }
 
@@ -108,11 +154,44 @@ public class DriverController {
         }
 
         try {
-            Trip trip = tripDao.startTrip(driverId, busId, routeId, notes);
+            Bus bus = busDao.findById(busId);
+            Route route = routeDao.findById(routeId);
+            if (bus == null || route == null) {
+                resp.put("success", false);
+                resp.put("error", "Selected bus or route does not exist.");
+                return ResponseEntity.badRequest().body(resp);
+            }
+            if (driver.getAssignedBusId() != null && !driver.getAssignedBusId().equals(busId)) {
+                resp.put("success", false);
+                resp.put("error", "Forbidden: You are assigned to bus #" + driver.getAssignedBusId() + ", not bus #" + busId + ".");
+                return ResponseEntity.status(403).body(resp);
+            }
+            if (route.getAssignedDriverId() != null && !route.getAssignedDriverId().equals(driver.getId())) {
+                resp.put("success", false);
+                resp.put("error", "Forbidden: This route is assigned to another driver.");
+                return ResponseEntity.status(403).body(resp);
+            }
+
+            String sessionToken = ensureBroadcasterToken(request, response, session);
+            Trip trip;
+            synchronized (("driver-start-" + driver.getId()).intern()) {
+                trip = tripDao.startTrip(driver.getId(), busId, routeId, notes, sessionToken);
+            }
             resp.put("success", true);
-            resp.put("message", "Trip started successfully.");
+            resp.put("message", "Trip started successfully. This device is the authorized GPS broadcaster.");
             resp.put("trip", trip);
+            resp.put("is_broadcaster_owner", true);
+            resp.put("broadcaster_session_id", sessionToken);
             return ResponseEntity.ok(resp);
+        } catch (IllegalStateException conflictEx) {
+            resp.put("success", false);
+            resp.put("conflict", true);
+            resp.put("error", conflictEx.getMessage().replaceFirst("^CONFLICT:\\s*", ""));
+            Trip existingTrip = tripDao.findActiveTripByDriver(driver.getId());
+            if (existingTrip != null) {
+                resp.put("active_trip_id", existingTrip.getId());
+            }
+            return ResponseEntity.status(409).body(resp);
         } catch (Exception e) {
             resp.put("success", false);
             resp.put("error", e.getMessage());
@@ -124,9 +203,8 @@ public class DriverController {
     @ResponseBody
     public ResponseEntity<Map<String, Object>> stopTrip(@RequestBody Map<String, Object> payload, HttpSession session) {
         Map<String, Object> resp = new HashMap<>();
-        String role = (String) session.getAttribute("role");
-
-        if (role == null || !"driver".equalsIgnoreCase(role)) {
+        Driver driver = resolveAuthenticatedDriver(session);
+        if (driver == null) {
             resp.put("success", false);
             resp.put("error", "Unauthorized.");
             return ResponseEntity.status(401).body(resp);
@@ -139,10 +217,23 @@ public class DriverController {
             return ResponseEntity.badRequest().body(resp);
         }
 
+        Trip trip = tripDao.findById(tripId);
+        if (trip == null || !trip.getDriverId().equals(driver.getId())) {
+            resp.put("success", false);
+            resp.put("error", "Forbidden: You can only stop your own active trip.");
+            return ResponseEntity.status(403).body(resp);
+        }
+
         try {
             tripDao.endTrip(tripId);
+            Map<String, Object> endEvent = new HashMap<>();
+            endEvent.put("trip_id", trip.getId());
+            endEvent.put("bus_id", trip.getBusId());
+            endEvent.put("trip_ended", true);
+            endEvent.put("timestamp", java.time.Instant.now().toString());
+            liveLocationStreamService.broadcastLocation(endEvent);
             resp.put("success", true);
-            resp.put("message", "Trip ended successfully. Bus is now idle.");
+            resp.put("message", "Trip ended successfully. GPS ownership cleared and bus is now idle.");
             return ResponseEntity.ok(resp);
         } catch (Exception e) {
             resp.put("success", false);
@@ -154,13 +245,12 @@ public class DriverController {
     @PostMapping("/update-location")
     @ResponseBody
     public ResponseEntity<Map<String, Object>> updateLocation(@RequestBody Map<String, Object> payload,
-            HttpSession session) {
+            HttpServletRequest request, HttpServletResponse response, HttpSession session) {
         Map<String, Object> resp = new HashMap<>();
-        String role = (String) session.getAttribute("role");
-
-        if (role == null || !"driver".equalsIgnoreCase(role)) {
+        Driver driver = resolveAuthenticatedDriver(session);
+        if (driver == null) {
             resp.put("success", false);
-            resp.put("error", "Unauthorized.");
+            resp.put("error", "Unauthorized. Authenticated driver session required.");
             return ResponseEntity.status(401).body(resp);
         }
 
@@ -176,24 +266,106 @@ public class DriverController {
 
             int tripId = Integer.parseInt(rawTripId.toString());
             int busId = Integer.parseInt(rawBusId.toString());
+
+            // Verify DB records directly for requested trip & logged-in driver's active trip
+            Trip requestedTrip = tripDao.findById(tripId);
+            Trip activeTrip = tripDao.findActiveTripByDriver(driver.getId());
+
+            if (requestedTrip == null || !requestedTrip.getDriverId().equals(driver.getId())) {
+                resp.put("success", false);
+                resp.put("error", "Forbidden: You are not the assigned driver for trip #" + tripId + ".");
+                return ResponseEntity.status(403).body(resp);
+            }
+
+            if (!"active".equalsIgnoreCase(requestedTrip.getStatus()) || activeTrip == null) {
+                resp.put("success", false);
+                resp.put("trip_ended", true);
+                if (activeTrip != null && activeTrip.getBusId().equals(busId)) {
+                    resp.put("active_trip_id", activeTrip.getId());
+                }
+                resp.put("error", "Trip #" + tripId + " has ended. GPS broadcasting stopped.");
+                return ResponseEntity.status(409).body(resp);
+            }
+
+            if (!activeTrip.getId().equals(tripId) || !activeTrip.getBusId().equals(busId)
+                    || (driver.getAssignedBusId() != null && !driver.getAssignedBusId().equals(busId))) {
+                resp.put("success", false);
+                resp.put("error", "Forbidden: Authenticated driver #" + driver.getId()
+                        + " is only authorized for active trip #" + activeTrip.getId()
+                        + " on bus #" + activeTrip.getBusId() + ".");
+                return ResponseEntity.status(403).body(resp);
+            }
+
+            String sessionToken = ensureBroadcasterToken(request, response, session);
+            if (activeTrip.getBroadcasterSessionId() != null
+                    && !activeTrip.getBroadcasterSessionId().equals(sessionToken)) {
+                resp.put("success", false);
+                resp.put("mirror_only", true);
+                resp.put("error", "Forbidden: Another device holds active GPS broadcaster ownership for trip #"
+                        + tripId + ". This device cannot overwrite live bus coordinates.");
+                return ResponseEntity.status(403).body(resp);
+            }
+
+            if (payload.get("latitude") == null || payload.get("longitude") == null) {
+                resp.put("success", false);
+                resp.put("error", "Missing latitude or longitude.");
+                return ResponseEntity.badRequest().body(resp);
+            }
+
             BigDecimal lat = new BigDecimal(payload.get("latitude").toString());
             BigDecimal lon = new BigDecimal(payload.get("longitude").toString());
+            BigDecimal accuracy = payload.get("accuracy") != null ? new BigDecimal(payload.get("accuracy").toString()) : null;
             BigDecimal speed = payload.get("speed") != null ? new BigDecimal(payload.get("speed").toString())
                     : BigDecimal.ZERO;
             BigDecimal heading = payload.get("heading") != null ? new BigDecimal(payload.get("heading").toString())
                     : BigDecimal.ZERO;
 
-            // Validate coordinate range
+            // Validate coordinate range and reject invalid (0,0) / negative accuracy / stale fixes (> 2 min old)
             if (lat.doubleValue() < -90.0 || lat.doubleValue() > 90.0 || lon.doubleValue() < -180.0
-                    || lon.doubleValue() > 180.0) {
+                    || lon.doubleValue() > 180.0 || (lat.doubleValue() == 0.0 && lon.doubleValue() == 0.0)) {
                 resp.put("success", false);
-                resp.put("error", "Coordinates out of bounds.");
+                resp.put("error", "Invalid GPS coordinates received.");
                 return ResponseEntity.badRequest().body(resp);
             }
+            if (accuracy != null && accuracy.doubleValue() < 0) {
+                resp.put("success", false);
+                resp.put("error", "Invalid GPS accuracy value.");
+                return ResponseEntity.badRequest().body(resp);
+            }
+            if (payload.get("client_timestamp_ms") != null) {
+                long fixMs = Long.parseLong(payload.get("client_timestamp_ms").toString());
+                if (System.currentTimeMillis() - fixMs > 120_000L) {
+                    resp.put("success", false);
+                    resp.put("error", "Rejected stale GPS coordinate older than 2 minutes.");
+                    return ResponseEntity.badRequest().body(resp);
+                }
+            }
 
-            locationDao.recordLocation(tripId, busId, lat, lon, speed, heading);
+            locationDao.recordLocation(tripId, busId, lat, lon, accuracy, speed, heading);
+
+            Map<String, Object> liveEvent = new HashMap<>();
+            liveEvent.put("trip_id", activeTrip.getId());
+            liveEvent.put("bus_id", activeTrip.getBusId());
+            liveEvent.put("bus_number", activeTrip.getBusNumber());
+            liveEvent.put("bus_name", activeTrip.getBusName());
+            liveEvent.put("route_id", activeTrip.getRouteId());
+            liveEvent.put("route_name", activeTrip.getRouteName());
+            liveEvent.put("driver_id", driver.getId());
+            liveEvent.put("driver_name", activeTrip.getDriverName());
+            liveEvent.put("driver_phone", activeTrip.getDriverPhone());
+            liveEvent.put("latitude", lat);
+            liveEvent.put("longitude", lon);
+            liveEvent.put("accuracy", accuracy);
+            liveEvent.put("speed", speed);
+            liveEvent.put("heading", heading);
+            liveEvent.put("time_ago", "just now");
+            liveEvent.put("is_stale", false);
+            liveEvent.put("timestamp", java.time.Instant.now().toString());
+            liveLocationStreamService.broadcastLocation(liveEvent);
+
             resp.put("success", true);
             resp.put("message", "Location broadcast recorded.");
+            resp.put("timestamp", liveEvent.get("timestamp"));
             return ResponseEntity.ok(resp);
         } catch (Exception e) {
             resp.put("success", false);

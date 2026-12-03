@@ -378,6 +378,11 @@
                         <i class="fa-solid fa-user-check"></i>
                         <span>Assign Driver</span>
                     </button>
+                    <button type="button" class="sidebar-nav-btn" data-tab="college-students" onclick="switchAdminTab('college-students', this)">
+                        <i class="fa-solid fa-id-card-clip"></i>
+                        <span>College Student Mgmt</span>
+                        <span class="nav-badge" th:text="${college_student_stats != null ? college_student_stats.total : 0}">0</span>
+                    </button>
                     <button type="button" class="sidebar-nav-btn" data-tab="students" onclick="switchAdminTab('students', this)">
                         <i class="fa-solid fa-user-graduate"></i>
                         <span>Manage Students</span>
@@ -1197,6 +1202,202 @@
             </section>
 
             <!-- ==================================================== -->
+            <!-- TAB 6B: COLLEGE STUDENT MANAGEMENT (OFFICIAL RECORDS) -->
+            <!-- ==================================================== -->
+            <section id="tab-college-students" class="admin-tab-content">
+                <!-- Summary Cards -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #2563eb;">
+                        <div class="text-muted small font-semibold">TOTAL OFFICIAL RECORDS</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #0f172a;" th:text="${college_student_stats != null ? college_student_stats.total : 0}">0</div>
+                    </div>
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #16a34a;">
+                        <div class="text-muted small font-semibold">REGISTERED ACCOUNTS</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #16a34a;" th:text="${college_student_stats != null ? college_student_stats.registered : 0}">0</div>
+                    </div>
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #f59e0b;">
+                        <div class="text-muted small font-semibold">NOT YET REGISTERED</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #d97706;" th:text="${college_student_stats != null ? college_student_stats.not_registered : 0}">0</div>
+                    </div>
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #7c3aed;">
+                        <div class="text-muted small font-semibold">USN PENDING (1ST YEAR)</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #7c3aed;" th:text="${college_student_stats != null ? college_student_stats.usn_pending : 0}">0</div>
+                    </div>
+                </div>
+
+                <!-- Action Bar & Bulk Upload Card -->
+                <div class="table-card" style="margin-bottom: 1.5rem;">
+                    <div class="table-card-header" style="flex-wrap: wrap; gap: 1rem;">
+                        <div>
+                            <h3><i class="fa-solid fa-file-excel text-success"></i> Bulk Import &amp; Manual Entry</h3>
+                            <p class="text-muted small">Add individual official records or upload Excel (.xlsx) / CSV rosters with duplicate &amp; validation preview. Leave USN blank for 1st-year students to auto-generate a Temporary Student ID.</p>
+                        </div>
+                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                            <button type="button" class="btn btn-primary" onclick="openModal('modalAddOfficialStudent')">
+                                <i class="fa-solid fa-user-plus"></i> Add Official Student
+                            </button>
+                            <a href="/admin/college-students/template?format=xlsx" class="btn btn-outline-success">
+                                <i class="fa-solid fa-download"></i> .xlsx Template
+                            </a>
+                            <a href="/admin/college-students/template?format=csv" class="btn btn-outline-primary">
+                                <i class="fa-solid fa-file-csv"></i> .csv Template
+                            </a>
+                        </div>
+                    </div>
+
+                    <div style="padding: 1.25rem;">
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px; padding: 1rem;">
+                            <input type="file" id="officialStudentUploadFile" accept=".xlsx,.csv" class="form-control" style="max-width: 340px;">
+                            <button type="button" class="btn btn-primary" id="btnPreviewUpload" onclick="previewOfficialStudentUpload()">
+                                <i class="fa-solid fa-magnifying-glass-chart"></i> Preview &amp; Validate File
+                            </button>
+                            <button type="button" class="btn btn-success" id="btnConfirmImport" onclick="confirmOfficialStudentImport()" style="display: none;">
+                                <i class="fa-solid fa-cloud-arrow-up"></i> Import Valid Records (<span id="validUploadCountBadge">0</span>)
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" id="btnResetUpload" onclick="resetOfficialUploadPreview()" style="display: none;">
+                                Clear Preview
+                            </button>
+                        </div>
+
+                        <div id="uploadPreviewSummary" style="display: none; margin-top: 1rem;"></div>
+                        <div id="uploadPreviewTableWrap" class="table-responsive" style="display: none; margin-top: 0.75rem; max-height: 320px; overflow-y: auto;">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Row</th>
+                                        <th>Full Name</th>
+                                        <th>USN</th>
+                                        <th>Department</th>
+                                        <th>Year</th>
+                                        <th>Email</th>
+                                        <th>Phone</th>
+                                        <th>Pickup Stop</th>
+                                        <th>USN Status</th>
+                                        <th>Validation</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="uploadPreviewTbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Official College Student Records Table -->
+                <div class="table-card">
+                    <div class="table-card-header" style="flex-wrap: wrap; gap: 0.75rem;">
+                        <div>
+                            <h3><i class="fa-solid fa-building-columns text-primary"></i> Official College Student Records</h3>
+                            <p class="text-muted small">Students can register on TRANSITX only when their entered details verify against these official records</p>
+                        </div>
+                        <div style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center;">
+                            <select id="officialStudentFilter" class="form-control" style="width: auto; min-width: 185px;" onchange="filterOfficialStudentsTable()">
+                                <option value="all">All Records</option>
+                                <option value="registered">Registered Only</option>
+                                <option value="unregistered">Not Registered Only</option>
+                                <option value="usn_pending">USN Pending (1st Year)</option>
+                                <option value="verified">USN Verified</option>
+                            </select>
+                            <div class="table-search-box">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" id="officialStudentSearch" class="table-search-input" placeholder="Search Name, USN, or Student ID..." onkeyup="filterOfficialStudentsTable()">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table id="tableCollegeStudents" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Student ID</th>
+                                    <th>USN</th>
+                                    <th>Full Name</th>
+                                    <th>Dept &amp; Year</th>
+                                    <th>Email &amp; Phone</th>
+                                    <th>Pickup Stop</th>
+                                    <th>USN Status</th>
+                                    <th>Registration</th>
+                                    <th>Admin PIN</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="cs : ${official_students}"
+                                    th:data-search="${(cs.fullName ?: '') + ' ' + (cs.usn ?: '') + ' ' + (cs.studentId ?: '') + ' ' + (cs.email ?: '') + ' ' + (cs.department ?: '')}"
+                                    th:data-registered="${cs.registrationCompleted ? 'registered' : 'unregistered'}"
+                                    th:data-usnstatus="${cs.usnVerificationStatus == 'USN Pending' ? 'usn_pending' : 'verified'}">
+                                    <td th:text="'#' + ${cs.id}">#1</td>
+                                    <td><span class="font-mono small font-semibold" th:text="${cs.studentId}">PESITM-STU-001</span></td>
+                                    <td>
+                                        <span th:if="${cs.usn != null and !#strings.isEmpty(cs.usn)}" class="font-mono text-primary font-semibold" th:text="${cs.usn}">4PM22CS001</span>
+                                        <span th:if="${cs.usn == null or #strings.isEmpty(cs.usn)}" class="text-muted small">Not Assigned</span>
+                                        <div th:if="${cs.pendingUsn != null and !#strings.isEmpty(cs.pendingUsn)}" style="margin-top: 4px;">
+                                            <span class="badge badge-info" th:text="'Submitted: ' + ${cs.pendingUsn}">Submitted</span>
+                                            <form method="POST" th:action="@{'/admin/college-students/approve-usn/' + ${cs.id}}" style="display:inline-block; margin-top:3px;">
+                                                <input type="hidden" name="usn" th:value="${cs.pendingUsn}">
+                                                <button type="submit" class="btn btn-sm btn-success" style="padding: 2px 7px; font-size: 0.72rem;">Approve USN</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                    <td><strong th:text="${cs.fullName}">Student Name</strong></td>
+                                    <td>
+                                        <div class="font-semibold" th:text="${cs.department}">CSE</div>
+                                        <div class="text-muted small" th:text="${cs.yearOfStudy}">2nd Year</div>
+                                    </td>
+                                    <td>
+                                        <div class="small" th:text="${cs.email}">student@pesit.edu</div>
+                                        <div class="text-muted small" th:text="${cs.phone}">9876543210</div>
+                                    </td>
+                                    <td><span class="small" th:text="${cs.pickupStop != null and !#strings.isEmpty(cs.pickupStop) ? cs.pickupStop : '--'}">--</span></td>
+                                    <td>
+                                        <span th:if="${cs.usnVerificationStatus == 'Verified'}" class="badge badge-success">Verified</span>
+                                        <span th:unless="${cs.usnVerificationStatus == 'Verified'}" class="badge badge-warning">USN Pending</span>
+                                    </td>
+                                    <td>
+                                        <span th:if="${cs.registrationCompleted}" class="badge badge-success"><i class="fa-solid fa-check-circle"></i> Registered</span>
+                                        <span th:unless="${cs.registrationCompleted}" class="badge badge-danger"><i class="fa-regular fa-clock"></i> Not Registered</span>
+                                    </td>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:4px;">
+                                            <code th:id="'adminPinCode-' + ${cs.id}" style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-weight:700;" th:text="${cs.adminVerificationCode}">123456</code>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" th:onclick="'regenerateOfficialPin(' + ${cs.id} + ')'" title="Regenerate Admin Verification PIN" style="padding: 2px 6px;">
+                                                <i class="fa-solid fa-rotate"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="btn-group" style="display:flex; gap:4px; align-items:center;">
+                                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                                    th:data-id="${cs.id}"
+                                                    th:data-name="${cs.fullName}"
+                                                    th:data-usn="${cs.usn ?: ''}"
+                                                    th:data-dept="${cs.department}"
+                                                    th:data-year="${cs.yearOfStudy}"
+                                                    th:data-email="${cs.email}"
+                                                    th:data-phone="${cs.phone}"
+                                                    th:data-stop="${cs.pickupStop ?: ''}"
+                                                    onclick="editOfficialStudentFromBtn(this)"
+                                                    title="Edit Official Student">
+                                                <i class="fa-regular fa-pen-to-square"></i>
+                                            </button>
+                                            <form method="POST" th:action="@{'/admin/college-students/delete/' + ${cs.id}}" onsubmit="return confirm('Delete this official college student record?')" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Official Record">
+                                                    <i class="fa-regular fa-trash-can"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(official_students)}">
+                                    <td colspan="11" class="text-center py-4 text-muted">No official college student records added yet. Use Add Official Student or Bulk Import above.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
             <!-- TAB 7: ANALYTICS & REPORTS -->
             <!-- ==================================================== -->
             <section id="tab-reports" class="admin-tab-content">
@@ -1949,6 +2150,127 @@
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditStudent')">Cancel</button>
                         <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Update Student</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Add Official College Student -->
+    <div id="modalAddOfficialStudent" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-user-plus"></i> Add Official College Student</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalAddOfficialStudent')">&times;</button>
+                </div>
+                <form method="POST" action="/admin/college-students/add">
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Full Name *</label>
+                                <input type="text" name="full_name" class="form-control" placeholder="e.g., Riya Sharma" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>USN (Leave blank for 1st Year)</label>
+                                <input type="text" name="usn" class="form-control" placeholder="e.g., 4PM23CS042">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Department *</label>
+                                <input type="text" name="department" class="form-control" placeholder="e.g., CSE" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Year of Study *</label>
+                                <select name="year_of_study" class="form-control" required>
+                                    <option value="1st Year">1st Year</option>
+                                    <option value="2nd Year">2nd Year</option>
+                                    <option value="3rd Year">3rd Year</option>
+                                    <option value="4th Year">4th Year</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Official Email *</label>
+                                <input type="email" name="email" class="form-control" placeholder="student@pesitm.edu" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Phone Number *</label>
+                                <input type="tel" name="phone" class="form-control" placeholder="10-digit mobile" required>
+                            </div>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Pickup Stop</label>
+                            <input type="text" name="pickup_stop" class="form-control" list="officialCatalogStopsList" placeholder="e.g., Alkola Circle">
+                            <datalist id="officialCatalogStopsList">
+                                <option th:each="stName : ${catalog_stops}" th:value="${stName}"></option>
+                            </datalist>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalAddOfficialStudent')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Add Student Record</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Edit Official College Student -->
+    <div id="modalEditOfficialStudent" class="custom-modal">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4><i class="fa-solid fa-user-pen"></i> Edit Official College Student</h4>
+                    <button type="button" class="modal-close-btn" onclick="closeModal('modalEditOfficialStudent')">&times;</button>
+                </div>
+                <form id="editOfficialStudentForm" method="POST" action="">
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Full Name *</label>
+                                <input type="text" id="editOfficialName" name="full_name" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>USN (Leave blank for USN Pending)</label>
+                                <input type="text" id="editOfficialUsn" name="usn" class="form-control">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Department *</label>
+                                <input type="text" id="editOfficialDept" name="department" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Year of Study *</label>
+                                <select id="editOfficialYear" name="year_of_study" class="form-control" required>
+                                    <option value="1st Year">1st Year</option>
+                                    <option value="2nd Year">2nd Year</option>
+                                    <option value="3rd Year">3rd Year</option>
+                                    <option value="4th Year">4th Year</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Official Email *</label>
+                                <input type="email" id="editOfficialEmail" name="email" class="form-control" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Phone Number *</label>
+                                <input type="tel" id="editOfficialPhone" name="phone" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label>Pickup Stop</label>
+                            <input type="text" id="editOfficialStop" name="pickup_stop" class="form-control" list="officialCatalogStopsList">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditOfficialStudent')">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Save Official Record</button>
                     </div>
                 </form>
             </div>
@@ -3653,6 +3975,154 @@
 
             } catch (err) {
                 console.error('[Admin fleet poll error]:', err);
+            }
+        }
+
+        // ================================================================
+        // College Student Management (Search, Filter, Edit, Bulk Preview/Import)
+        // ================================================================
+        let pendingBulkStudentRows = [];
+
+        function editOfficialStudentFromBtn(btn) {
+            const id = btn.getAttribute('data-id');
+            document.getElementById('editOfficialStudentForm').action = '/admin/college-students/edit/' + id;
+            document.getElementById('editOfficialName').value = btn.getAttribute('data-name') || '';
+            document.getElementById('editOfficialUsn').value = btn.getAttribute('data-usn') || '';
+            document.getElementById('editOfficialDept').value = btn.getAttribute('data-dept') || '';
+            document.getElementById('editOfficialYear').value = btn.getAttribute('data-year') || '1st Year';
+            document.getElementById('editOfficialEmail').value = btn.getAttribute('data-email') || '';
+            document.getElementById('editOfficialPhone').value = btn.getAttribute('data-phone') || '';
+            document.getElementById('editOfficialStop').value = btn.getAttribute('data-stop') || '';
+            openModal('modalEditOfficialStudent');
+        }
+
+        function filterOfficialStudentsTable() {
+            const search = (document.getElementById('officialStudentSearch')?.value || '').trim().toLowerCase();
+            const statusFilter = document.getElementById('officialStudentFilter')?.value || 'all';
+            const rows = document.querySelectorAll('#tableCollegeStudents tbody tr[data-search]');
+            rows.forEach(tr => {
+                const hay = (tr.getAttribute('data-search') || '').toLowerCase();
+                const reg = tr.getAttribute('data-registered') || '';
+                const usnSt = tr.getAttribute('data-usnstatus') || '';
+                const matchesSearch = !search || hay.includes(search);
+                let matchesFilter = true;
+                if (statusFilter === 'registered') matchesFilter = reg === 'registered';
+                else if (statusFilter === 'unregistered') matchesFilter = reg === 'unregistered';
+                else if (statusFilter === 'usn_pending') matchesFilter = usnSt === 'usn_pending';
+                else if (statusFilter === 'verified') matchesFilter = usnSt === 'verified';
+                tr.style.display = (matchesSearch && matchesFilter) ? '' : 'none';
+            });
+        }
+
+        async function regenerateOfficialPin(id) {
+            try {
+                const resp = await fetch('/admin/college-students/regenerate-pin/' + id, { method: 'POST' });
+                const data = await resp.json();
+                if (data && data.success) {
+                    const el = document.getElementById('adminPinCode-' + id);
+                    if (el) el.innerText = data.verification_code;
+                } else {
+                    alert(data.error || 'Failed to regenerate verification code.');
+                }
+            } catch (err) {
+                alert('Error regenerating verification PIN.');
+            }
+        }
+
+        function resetOfficialUploadPreview() {
+            pendingBulkStudentRows = [];
+            const fileInput = document.getElementById('officialStudentUploadFile');
+            if (fileInput) fileInput.value = '';
+            document.getElementById('uploadPreviewSummary').style.display = 'none';
+            document.getElementById('uploadPreviewTableWrap').style.display = 'none';
+            document.getElementById('uploadPreviewTbody').innerHTML = '';
+            document.getElementById('btnConfirmImport').style.display = 'none';
+            document.getElementById('btnResetUpload').style.display = 'none';
+        }
+
+        function escapeHtmlText(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        async function previewOfficialStudentUpload() {
+            const fileInput = document.getElementById('officialStudentUploadFile');
+            if (!fileInput || !fileInput.files || !fileInput.files.length) {
+                alert('Please select an .xlsx or .csv file first.');
+                return;
+            }
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            const summaryEl = document.getElementById('uploadPreviewSummary');
+            summaryEl.style.display = 'block';
+            summaryEl.innerHTML = '<div class="alert alert-info">Parsing &amp; validating records...</div>';
+
+            try {
+                const resp = await fetch('/admin/college-students/preview', { method: 'POST', body: formData });
+                const data = await resp.json();
+                if (!data.success) {
+                    summaryEl.innerHTML = `<div class="alert alert-danger">${escapeHtmlText(data.error || 'Preview failed')}</div>`;
+                    return;
+                }
+                pendingBulkStudentRows = data.rows || [];
+                summaryEl.innerHTML = `<div class="alert alert-info" style="display:flex; gap:1rem; flex-wrap:wrap;">
+                    <strong>Preview Complete:</strong>
+                    <span>Total: ${data.total_rows}</span>
+                    <span class="text-success font-semibold">Valid: ${data.valid_count}</span>
+                    <span class="text-danger font-semibold">Rejected / Duplicates: ${data.invalid_count}</span>
+                    <span style="color:#7c3aed;" class="font-semibold">USN Pending (1st Year): ${data.pending_usn_count}</span>
+                </div>`;
+
+                const tbody = document.getElementById('uploadPreviewTbody');
+                tbody.innerHTML = pendingBulkStudentRows.map(r => `
+                    <tr style="background:${r.valid ? '#f0fdf4' : '#fef2f2'};">
+                        <td>${r.row_number}</td>
+                        <td>${escapeHtmlText(r.full_name)}</td>
+                        <td class="font-mono">${escapeHtmlText(r.usn || 'Auto Temp ID')}</td>
+                        <td>${escapeHtmlText(r.department)}</td>
+                        <td>${escapeHtmlText(r.year_of_study)}</td>
+                        <td>${escapeHtmlText(r.email)}</td>
+                        <td>${escapeHtmlText(r.phone)}</td>
+                        <td>${escapeHtmlText(r.pickup_stop || '--')}</td>
+                        <td><span class="badge ${r.usn_status === 'Verified' ? 'badge-success' : 'badge-warning'}">${escapeHtmlText(r.usn_status)}</span></td>
+                        <td>${r.valid ? '<span class="badge badge-success">Valid</span>' : '<span class="badge badge-danger">' + escapeHtmlText(r.error) + '</span>'}</td>
+                    </tr>
+                `).join('');
+                document.getElementById('uploadPreviewTableWrap').style.display = 'block';
+                document.getElementById('validUploadCountBadge').innerText = data.valid_count;
+                document.getElementById('btnConfirmImport').style.display = data.valid_count > 0 ? 'inline-flex' : 'none';
+                document.getElementById('btnResetUpload').style.display = 'inline-flex';
+            } catch (err) {
+                summaryEl.innerHTML = '<div class="alert alert-danger">Failed to preview spreadsheet.</div>';
+            }
+        }
+
+        async function confirmOfficialStudentImport() {
+            if (!pendingBulkStudentRows.length) return;
+            const summaryEl = document.getElementById('uploadPreviewSummary');
+            try {
+                const resp = await fetch('/admin/college-students/import', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ rows: pendingBulkStudentRows })
+                });
+                const data = await resp.json();
+                if (!data.success) {
+                    summaryEl.innerHTML = `<div class="alert alert-danger">${escapeHtmlText(data.error || 'Import failed')}</div>`;
+                    return;
+                }
+                const failedMsg = (data.failed || []).map(f => `Row ${f.row_number}: ${escapeHtmlText(f.error)}`).join('<br>');
+                summaryEl.innerHTML = `<div class="alert alert-success">
+                    <strong>Import Finished:</strong> ${data.imported_count} imported successfully, ${data.failed_count} failed/skipped.
+                    ${failedMsg ? '<div class="small mt-1" style="color:#991b1b;">' + failedMsg + '</div>' : ''}
+                    <div class="mt-2"><a href="/admin/dashboard?tab=college-students" class="btn btn-sm btn-primary">Refresh Official Records</a></div>
+                </div>`;
+                document.getElementById('btnConfirmImport').style.display = 'none';
+            } catch (err) {
+                summaryEl.innerHTML = '<div class="alert alert-danger">Import request failed.</div>';
             }
         }
 

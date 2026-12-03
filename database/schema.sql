@@ -183,3 +183,70 @@ INSERT INTO bus_stops (route_id, stop_name, latitude, longitude, stop_order) VAL
 (1, 'Kotegangoor Post', 13.95750000, 75.51950000, 6),
 (1, 'PESITM Campus Main Gate (Sagar Road)', 13.96150000, 75.50820000, 7)
 ON DUPLICATE KEY UPDATE stop_name = VALUES(stop_name), latitude = VALUES(latitude), longitude = VALUES(longitude);
+
+-- ====================================================================
+-- Table 9: official_college_students
+-- Official Student Records managed by Transport Admin (source of truth).
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS official_college_students (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id VARCHAR(30) NOT NULL UNIQUE,
+    usn VARCHAR(30) NULL UNIQUE,
+    pending_usn VARCHAR(30) NULL,
+    full_name VARCHAR(120) NOT NULL,
+    department VARCHAR(100) NOT NULL,
+    year_of_study VARCHAR(30) NOT NULL,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    phone VARCHAR(20) NOT NULL,
+    pickup_stop VARCHAR(150) NULL,
+    usn_verification_status ENUM('Verified', 'USN Pending') NOT NULL DEFAULT 'Verified',
+    registration_completed BOOLEAN NOT NULL DEFAULT FALSE,
+    admin_verification_code VARCHAR(12) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 10: student_registrations
+-- Student registration details linked to official record & user account by IDs.
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS student_registrations (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    official_student_id INT NOT NULL UNIQUE,
+    user_id INT NOT NULL UNIQUE,
+    student_profile_id INT NULL UNIQUE,
+    registered_identifier VARCHAR(30) NOT NULL,
+    student_id_code VARCHAR(30) NOT NULL,
+    usn VARCHAR(30) NULL,
+    pending_usn VARCHAR(30) NULL,
+    full_name VARCHAR(120) NOT NULL,
+    department VARCHAR(100) NOT NULL,
+    year_of_study VARCHAR(30) NOT NULL,
+    email VARCHAR(120) NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    pickup_stop VARCHAR(150) NULL,
+    usn_verification_status ENUM('Verified', 'USN Pending') NOT NULL DEFAULT 'Verified',
+    registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    usn_submitted_at TIMESTAMP NULL,
+    CONSTRAINT fk_reg_official_student FOREIGN KEY (official_student_id)
+        REFERENCES official_college_students(id) ON DELETE CASCADE,
+    CONSTRAINT fk_reg_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_reg_student_profile FOREIGN KEY (student_profile_id)
+        REFERENCES students(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 11: student_verification_otps
+-- Hashed one-time verification codes for secure student registration.
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS student_verification_otps (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    official_student_id INT NOT NULL,
+    otp_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    used BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_otp_official_student FOREIGN KEY (official_student_id)
+        REFERENCES official_college_students(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1245,6 +1245,43 @@
                 <!-- Right Column: Bus Details, ETA Calculator, and Sequential Stops -->
                 <div class="details-column">
 
+                    <!-- Official Registration & USN Verification Card -->
+                    <div class="info-card" th:if="${student_registration != null}" style="border-left: 4px solid #2563eb;">
+                        <div class="card-header-styled">
+                            <div class="header-icon"><i class="fa-solid fa-id-card"></i></div>
+                            <h3>My Student Registration</h3>
+                            <span th:if="${student_registration.usnVerificationStatus == 'Verified'}" class="badge badge-success">Verified</span>
+                            <span th:unless="${student_registration.usnVerificationStatus == 'Verified'}" class="badge badge-warning">USN Pending</span>
+                        </div>
+                        <div class="card-body">
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 0.75rem; font-size: 0.88rem;">
+                                <div><span class="text-muted">Full Name:</span><br><strong th:text="${student_registration.fullName}">Name</strong></div>
+                                <div><span class="text-muted">Student ID:</span><br><strong class="font-mono" th:text="${student_registration.studentIdCode}">PESITM-STU</strong></div>
+                                <div>
+                                    <span class="text-muted">USN:</span><br>
+                                    <strong class="font-mono text-primary" th:if="${student_registration.usn != null and !#strings.isEmpty(student_registration.usn)}" th:text="${student_registration.usn}">4PM22CS001</strong>
+                                    <span class="badge badge-warning" th:if="${student_registration.usn == null or #strings.isEmpty(student_registration.usn)}">Pending Assignment</span>
+                                </div>
+                                <div><span class="text-muted">Dept &amp; Year:</span><br><strong th:text="${student_registration.department + ' • ' + student_registration.yearOfStudy}">CSE • 1st Year</strong></div>
+                                <div><span class="text-muted">Email:</span><br><span th:text="${student_registration.email}">email@pesit.edu</span></div>
+                                <div><span class="text-muted">Pickup Stop:</span><br><strong th:text="${student_registration.pickupStop != null and !#strings.isEmpty(student_registration.pickupStop) ? student_registration.pickupStop : '--'}">--</strong></div>
+                            </div>
+
+                            <!-- 1st-Year USN Submission Box when USN Pending -->
+                            <div th:if="${student_registration.usnVerificationStatus == 'USN Pending'}" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px dashed #cbd5e1;">
+                                <div th:if="${student_registration.pendingUsn != null and !#strings.isEmpty(student_registration.pendingUsn)}" class="alert alert-info" style="font-size: 0.82rem; margin-bottom: 0.5rem; padding: 0.5rem 0.75rem;">
+                                    <i class="fa-solid fa-hourglass-half"></i> Submitted USN <strong th:text="${student_registration.pendingUsn}"></strong> is awaiting Admin verification.
+                                </div>
+                                <form method="POST" action="/student/submit-usn" style="display: flex; gap: 0.5rem; align-items: center;">
+                                    <input type="text" name="usn" class="form-control" placeholder="Enter your official USN (e.g. 4PM26CS015)" th:value="${student_registration.pendingUsn}" style="font-size: 0.85rem;" required>
+                                    <button type="submit" class="btn btn-sm btn-primary" style="white-space: nowrap;">
+                                        <i class="fa-solid fa-check"></i> Submit USN
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Bus & Driver Information Card -->
                     <div class="info-card">
                         <div class="card-header-styled">

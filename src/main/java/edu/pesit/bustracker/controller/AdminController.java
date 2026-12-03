@@ -2,12 +2,18 @@ package edu.pesit.bustracker.controller;
 
 import edu.pesit.bustracker.dao.*;
 import edu.pesit.bustracker.model.*;
+import edu.pesit.bustracker.service.CollegeStudentService;
 import edu.pesit.bustracker.service.PasswordService;
+import edu.pesit.bustracker.service.StudentSpreadsheetService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
@@ -27,15 +33,24 @@ public class AdminController {
     private final TripDao tripDao;
     private final UserDao userDao;
     private final PasswordService passwordService;
+    private final CollegeStudentDao collegeStudentDao;
+    private final CollegeStudentService collegeStudentService;
+    private final StudentSpreadsheetService studentSpreadsheetService;
 
     public AdminController(BusDao busDao, DriverDao driverDao, RouteDao routeDao,
-                           TripDao tripDao, UserDao userDao, PasswordService passwordService) {
+                           TripDao tripDao, UserDao userDao, PasswordService passwordService,
+                           CollegeStudentDao collegeStudentDao,
+                           CollegeStudentService collegeStudentService,
+                           StudentSpreadsheetService studentSpreadsheetService) {
         this.busDao = busDao;
         this.driverDao = driverDao;
         this.routeDao = routeDao;
         this.tripDao = tripDao;
         this.userDao = userDao;
         this.passwordService = passwordService;
+        this.collegeStudentDao = collegeStudentDao;
+        this.collegeStudentService = collegeStudentService;
+        this.studentSpreadsheetService = studentSpreadsheetService;
     }
 
     private boolean isAdmin(HttpSession session) {
@@ -79,6 +94,9 @@ public class AdminController {
         model.addAttribute("trip_history", tripHistory);
         model.addAttribute("all_trips", allTrips);
         model.addAttribute("students", students);
+        model.addAttribute("official_students", collegeStudentDao.findAll(null, null));
+        model.addAttribute("college_student_stats", collegeStudentDao.getSummaryCounts());
+        model.addAttribute("catalog_stops", routeDao.searchCatalogStops(""));
         model.addAttribute("app_title", "TRANSITX-Real-Time bus Tracking and ETA System");
         model.addAttribute("college_name", "PES Institute of Technology (PESIT)");
 
@@ -583,5 +601,192 @@ public class AdminController {
     private String escapeCsv(String val) {
         if (val == null) return "";
         return val.replace("\"", "\"\"");
+    }
+
+    // =========================================================================
+    // College Student Management (Official Student Records, Excel/CSV & USN)
+    // =========================================================================
+
+    @PostMapping("/college-students/add")
+    public String addOfficialCollegeStudent(
+            @RequestParam("full_name") String fullName,
+            @RequestParam(value = "usn", required = false) String usn,
+            @RequestParam("department") String department,
+            @RequestParam("year_of_study") String yearOfStudy,
+            @RequestParam("email") String email,
+            @RequestParam("phone") String phone,
+            @RequestParam(value = "pickup_stop", required = false) String pickupStop,
+            HttpSession session,
+            RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+
+        String validationErr = collegeStudentService.validateAdminStudentInput(
+                fullName, usn, department, yearOfStudy, email, phone, null);
+        if (validationErr != null) {
+            redirectAttributes.addFlashAttribute("error", validationErr);
+            return "redirect:/admin/dashboard?tab=college-students";
+        }
+
+        try {
+            OfficialCollegeStudent created = collegeStudentDao.createOfficialStudent(
+                    fullName, usn, department, yearOfStudy, email, phone, pickupStop, null);
+            String msg = "Added official student: " + created.getFullName()
+                    + " (Student ID: " + created.getStudentId()
+                    + ", USN Status: " + created.getUsnVerificationStatus() + ")";
+            redirectAttributes.addFlashAttribute("success", msg);
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Could not add student record: " + e.getMessage());
+        }
+        return "redirect:/admin/dashboard?tab=college-students";
+    }
+
+    @PostMapping("/college-students/edit/{id}")
+    public String editOfficialCollegeStudent(
+            @PathVariable("id") int id,
+            @RequestParam("full_name") String fullName,
+            @RequestParam(value = "usn", required = false) String usn,
+            @RequestParam("department") String department,
+            @RequestParam("year_of_study") String yearOfStudy,
+            @RequestParam("email") String email,
+            @RequestParam("phone") String phone,
+            @RequestParam(value = "pickup_stop", required = false) String pickupStop,
+            HttpSession session,
+            RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+
+        String validationErr = collegeStudentService.validateAdminStudentInput(
+                fullName, usn, department, yearOfStudy, email, phone, id);
+        if (validationErr != null) {
+            redirectAttributes.addFlashAttribute("error", validationErr);
+            return "redirect:/admin/dashboard?tab=college-students";
+        }
+
+        try {
+            collegeStudentDao.updateOfficialStudent(id, fullName, usn, department, yearOfStudy, email, phone, pickupStop);
+            redirectAttributes.addFlashAttribute("success", "Official student record updated.");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to update student: " + e.getMessage());
+        }
+        return "redirect:/admin/dashboard?tab=college-students";
+    }
+
+    @PostMapping("/college-students/delete/{id}")
+    public String deleteOfficialCollegeStudent(@PathVariable("id") int id,
+                                               HttpSession session,
+                                               RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+        try {
+            collegeStudentDao.deleteOfficialStudent(id);
+            redirectAttributes.addFlashAttribute("success", "Official student record deleted.");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Failed to delete record: " + e.getMessage());
+        }
+        return "redirect:/admin/dashboard?tab=college-students";
+    }
+
+    @PostMapping("/college-students/approve-usn/{id}")
+    public String approvePendingUsn(@PathVariable("id") int id,
+                                    @RequestParam(value = "usn", required = false) String usnParam,
+                                    HttpSession session,
+                                    RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+        OfficialCollegeStudent official = collegeStudentDao.findById(id);
+        if (official == null) {
+            redirectAttributes.addFlashAttribute("error", "Official student record not found.");
+            return "redirect:/admin/dashboard?tab=college-students";
+        }
+
+        String candidateUsn = (usnParam != null && !usnParam.isBlank()) ? usnParam.trim().toUpperCase() : official.getPendingUsn();
+        if (candidateUsn == null || candidateUsn.isBlank()) {
+            redirectAttributes.addFlashAttribute("error", "No pending USN provided to verify.");
+            return "redirect:/admin/dashboard?tab=college-students";
+        }
+        if (collegeStudentDao.existsUsnConflict(candidateUsn, id)) {
+            redirectAttributes.addFlashAttribute("error", "Duplicate USN: " + candidateUsn + " belongs to another student.");
+            return "redirect:/admin/dashboard?tab=college-students";
+        }
+        collegeStudentDao.verifyAndMarkUsnVerified(id, candidateUsn);
+        redirectAttributes.addFlashAttribute("success", "USN " + candidateUsn + " verified and linked for " + official.getFullName() + ".");
+        return "redirect:/admin/dashboard?tab=college-students";
+    }
+
+    @PostMapping("/college-students/regenerate-pin/{id}")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> regenerateStudentVerificationPin(@PathVariable("id") int id, HttpSession session) {
+        if (!isAdmin(session)) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Unauthorized"));
+        }
+        String pin = collegeStudentDao.regenerateVerificationPin(id);
+        return ResponseEntity.ok(Map.of("success", true, "verification_code", pin));
+    }
+
+    @GetMapping("/college-students/list")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> listOfficialCollegeStudents(
+            @RequestParam(value = "q", defaultValue = "") String query,
+            @RequestParam(value = "status", defaultValue = "all") String status,
+            HttpSession session) {
+        if (!isAdmin(session)) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Unauthorized"));
+        }
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "students", collegeStudentDao.findAll(query, status),
+                "stats", collegeStudentDao.getSummaryCounts()
+        ));
+    }
+
+    @GetMapping("/college-students/template")
+    public ResponseEntity<byte[]> downloadStudentTemplate(
+            @RequestParam(value = "format", defaultValue = "xlsx") String format,
+            HttpSession session) throws Exception {
+        if (!isAdmin(session)) {
+            return ResponseEntity.status(403).build();
+        }
+        if ("csv".equalsIgnoreCase(format)) {
+            byte[] data = studentSpreadsheetService.generateCsvTemplate();
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"college_students_template.csv\"")
+                    .contentType(MediaType.parseMediaType("text/csv"))
+                    .body(data);
+        }
+        byte[] data = studentSpreadsheetService.generateExcelTemplate();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"college_students_template.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(data);
+    }
+
+    @PostMapping("/college-students/preview")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> previewCollegeStudentUpload(
+            @RequestParam("file") MultipartFile file,
+            HttpSession session) {
+        if (!isAdmin(session)) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Unauthorized"));
+        }
+        try {
+            return ResponseEntity.ok(studentSpreadsheetService.parseAndValidateUpload(file));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/college-students/import")
+    @ResponseBody
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<Map<String, Object>> importCollegeStudentRows(
+            @RequestBody Map<String, Object> payload,
+            HttpSession session) {
+        if (!isAdmin(session)) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Unauthorized"));
+        }
+        Object rowsObj = payload.get("rows");
+        List<Map<String, Object>> rows = (rowsObj instanceof List<?> l)
+                ? (List<Map<String, Object>>) l
+                : List.of();
+        Map<String, Object> result = studentSpreadsheetService.importRows(rows);
+        result.put("stats", collegeStudentDao.getSummaryCounts());
+        return ResponseEntity.ok(result);
     }
 }

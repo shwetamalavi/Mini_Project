@@ -576,6 +576,123 @@ public class DataSeeder implements CommandLineRunner {
                 System.out.println("[Seeder] Note on master_stops catalog: " + e.getMessage());
             }
 
+            // 14. Official College Student Records, Student Registrations & Verification OTPs
+            try {
+                jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS official_college_students (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        student_id VARCHAR(30) NOT NULL UNIQUE,
+                        usn VARCHAR(30) NULL UNIQUE,
+                        pending_usn VARCHAR(30) NULL,
+                        full_name VARCHAR(120) NOT NULL,
+                        department VARCHAR(100) NOT NULL,
+                        year_of_study VARCHAR(30) NOT NULL,
+                        email VARCHAR(120) NOT NULL UNIQUE,
+                        phone VARCHAR(20) NOT NULL,
+                        pickup_stop VARCHAR(150) NULL,
+                        usn_verification_status ENUM('Verified', 'USN Pending') NOT NULL DEFAULT 'Verified',
+                        registration_completed BOOLEAN NOT NULL DEFAULT FALSE,
+                        admin_verification_code VARCHAR(12) NULL,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        INDEX idx_official_student_name (full_name),
+                        INDEX idx_official_student_status (registration_completed, usn_verification_status)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+
+                jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS student_registrations (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        official_student_id INT NOT NULL UNIQUE,
+                        user_id INT NOT NULL UNIQUE,
+                        student_profile_id INT NULL UNIQUE,
+                        registered_identifier VARCHAR(30) NOT NULL,
+                        student_id_code VARCHAR(30) NOT NULL,
+                        usn VARCHAR(30) NULL,
+                        pending_usn VARCHAR(30) NULL,
+                        full_name VARCHAR(120) NOT NULL,
+                        department VARCHAR(100) NOT NULL,
+                        year_of_study VARCHAR(30) NOT NULL,
+                        email VARCHAR(120) NOT NULL,
+                        phone VARCHAR(20) NOT NULL,
+                        pickup_stop VARCHAR(150) NULL,
+                        usn_verification_status ENUM('Verified', 'USN Pending') NOT NULL DEFAULT 'Verified',
+                        registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        usn_submitted_at TIMESTAMP NULL,
+                        CONSTRAINT fk_reg_official_student FOREIGN KEY (official_student_id)
+                            REFERENCES official_college_students(id) ON DELETE CASCADE,
+                        CONSTRAINT fk_reg_user FOREIGN KEY (user_id)
+                            REFERENCES users(id) ON DELETE CASCADE,
+                        CONSTRAINT fk_reg_student_profile FOREIGN KEY (student_profile_id)
+                            REFERENCES students(id) ON DELETE SET NULL
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+
+                jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS student_verification_otps (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        official_student_id INT NOT NULL,
+                        otp_hash VARCHAR(255) NOT NULL,
+                        expires_at TIMESTAMP NOT NULL,
+                        used BOOLEAN NOT NULL DEFAULT FALSE,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        CONSTRAINT fk_otp_official_student FOREIGN KEY (official_student_id)
+                            REFERENCES official_college_students(id) ON DELETE CASCADE,
+                        INDEX idx_otp_official (official_student_id, used, expires_at)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+
+                // Idempotently link pre-seeded college demo students (student1 / student2) if not yet in official_college_students
+                Integer officialCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM official_college_students", Integer.class);
+                if (officialCount == null || officialCount == 0) {
+                    jdbcTemplate.execute("""
+                        INSERT IGNORE INTO official_college_students
+                            (student_id, usn, full_name, department, year_of_study, email, phone, pickup_stop, usn_verification_status, registration_completed, admin_verification_code)
+                        SELECT
+                            CONCAT('PESITM-STU-', LPAD(s.id, 4, '0')),
+                            UPPER(TRIM(s.roll_number)),
+                            u.full_name,
+                            COALESCE(NULLIF(TRIM(s.department), ''), 'Computer Science'),
+                            '3rd Year',
+                            u.email,
+                            COALESCE(NULLIF(TRIM(s.phone), ''), '9000000000'),
+                            'Shivamogga KSRTC Central Stand',
+                            'Verified',
+                            TRUE,
+                            '482910'
+                        FROM students s
+                        JOIN users u ON s.user_id = u.id
+                        WHERE (s.category IS NULL OR s.category = 'college')
+                          AND u.role = 'student'
+                    """);
+
+                    jdbcTemplate.execute("""
+                        INSERT IGNORE INTO student_registrations
+                            (official_student_id, user_id, student_profile_id, registered_identifier, student_id_code, usn, full_name, department, year_of_study, email, phone, pickup_stop, usn_verification_status)
+                        SELECT
+                            o.id,
+                            u.id,
+                            s.id,
+                            o.usn,
+                            o.student_id,
+                            o.usn,
+                            o.full_name,
+                            o.department,
+                            o.year_of_study,
+                            o.email,
+                            o.phone,
+                            o.pickup_stop,
+                            'Verified'
+                        FROM official_college_students o
+                        JOIN users u ON LOWER(u.email) = LOWER(o.email)
+                        JOIN students s ON s.user_id = u.id
+                        WHERE o.registration_completed = TRUE
+                    """);
+                }
+            } catch (Exception e) {
+                System.out.println("[Seeder] Note on official college students schema: " + e.getMessage());
+            }
+
             System.out.println("[Seeder] School & PU Bus module schema and initial data ready!");
         } catch (Exception e) {
             System.err.println("[Seeder School/PU Notice]: " + e.getMessage());

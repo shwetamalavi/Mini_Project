@@ -1504,6 +1504,145 @@ window.openSuggestModal = openSuggestModal;
 window.submitSuggestion = submitSuggestion;
 window.openAlertsModal = openAlertsModal;
 window.openHelpModal = openHelpModal;
+
+// 11. Pay College Fees Modal & Department Email Routing
+const PESITM_DEPT_MAIL_MAP = {
+    'CSE': { email: 'yhsahana2006@gmail.com', contact: 'CSE Department Accounts' },
+    'ECE': { email: 'pesitmac1@pestrust.edu.in', contact: 'Mr. Ravi Kumar' },
+    'ISE': { email: 'pesitmac2@pestrust.edu.in', contact: 'Mrs. Manjula' },
+    'EEE': { email: 'pesitmac2@pestrust.edu.in', contact: 'Mrs. Manjula' },
+    'CV': { email: 'pesitmac2@pestrust.edu.in', contact: 'Mrs. Manjula' },
+    'CSE(DS)': { email: 'pesitmac3@pestrust.edu.in', contact: 'Mrs. Shruthi' },
+    'CSD': { email: 'pesitmac3@pestrust.edu.in', contact: 'Mrs. Shruthi' },
+    'AI&ML': { email: 'pesitmac4@pestrust.edu.in', contact: 'Mrs. Rekha' },
+    'CE': { email: 'pesitmac4@pestrust.edu.in', contact: 'Mrs. Rekha' },
+    'ME': { email: 'pesitmac4@pestrust.edu.in', contact: 'Mrs. Rekha' },
+    'MBA': { email: 'pesitmac5@pestrust.edu.in', contact: 'Ms. Keerthi' },
+    'MCA': { email: 'pesitmac5@pestrust.edu.in', contact: 'Ms. Keerthi' }
+};
+
+function openPayFeesModal() {
+    closeAllModals();
+    const m = document.getElementById('payFeesModal');
+    if (m) m.classList.add('active');
+    updateFeeDeptMailInfo();
+}
+
+function updateFeeDeptMailInfo() {
+    const dept = document.getElementById('feeDepartment')?.value || '';
+    const box = document.getElementById('feeDeptRoutePreview');
+    if (!box) return;
+    const info = PESITM_DEPT_MAIL_MAP[dept];
+    if (!info) {
+        box.style.display = 'none';
+        box.textContent = '';
+        return;
+    }
+    box.style.display = 'block';
+    box.innerHTML = `<i class="fa-solid fa-envelope-circle-check"></i> Will be sent to: <strong>${info.contact}</strong> &mdash; <code>${info.email}</code>`;
+}
+
+function onFeeFileSelected(input) {
+    const label = document.getElementById('feeSelectedFileName');
+    if (!label) return;
+    if (input.files && input.files.length > 0) {
+        const f = input.files[0];
+        const sizeKb = Math.round(f.size / 1024);
+        label.textContent = `${f.name} (${sizeKb} KB)`;
+        label.classList.remove('text-muted');
+        label.style.color = '#166534';
+        label.style.fontWeight = '600';
+    } else {
+        label.textContent = 'No file chosen (PNG, JPG, PDF up to 10MB)';
+        label.classList.add('text-muted');
+    }
+}
+
+function escapeFeeHtml(str) {
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+async function submitPayFeesForm(event) {
+    if (event) event.preventDefault();
+    const form = document.getElementById('payFeesForm');
+    const resultBox = document.getElementById('feeSubmitResult');
+    const btn = document.getElementById('btnSubmitPayFees');
+    if (!form || !resultBox) return;
+
+    const fileInput = document.getElementById('feeReceiptFile');
+    if (!fileInput || !fileInput.files || !fileInput.files.length) {
+        resultBox.style.display = 'block';
+        resultBox.innerHTML = '<div class="alert alert-danger" style="padding:0.55rem 0.75rem; margin:0;">Please upload your payment screenshot or receipt file before submitting.</div>';
+        return;
+    }
+
+    const formData = new FormData(form);
+    if (btn) btn.disabled = true;
+    resultBox.style.display = 'block';
+    resultBox.innerHTML = '<div class="alert alert-info" style="padding:0.55rem 0.75rem; margin:0;">Submitting fee receipt to your department Accounts Coordinator...</div>';
+
+    try {
+        const resp = await fetch('/student/pay-fees', { method: 'POST', body: formData });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            resultBox.innerHTML = '';
+            const errDiv = document.createElement('div');
+            errDiv.className = 'alert alert-danger';
+            errDiv.style.cssText = 'padding:0.55rem 0.75rem; margin:0;';
+            errDiv.textContent = data.error || 'Submission failed.';
+            resultBox.appendChild(errDiv);
+            return;
+        }
+
+        const gmailBtn = data.gmail_compose_url
+            ? `<a href="${escapeFeeHtml(data.gmail_compose_url)}" target="_blank" class="btn btn-sm btn-primary" style="margin-top:0.45rem; margin-right:0.4rem;"><i class="fa-brands fa-google"></i> Send via Gmail Web</a>`
+            : '';
+        const mailtoBtn = data.mailto_url
+            ? `<a href="${escapeFeeHtml(data.mailto_url)}" class="btn btn-sm btn-outline-primary" style="margin-top:0.45rem; margin-right:0.4rem;"><i class="fa-solid fa-envelope"></i> Open Mail App</a>`
+            : '';
+        const viewBtn = data.receipt_url
+            ? `<a href="${escapeFeeHtml(data.receipt_url)}" target="_blank" class="btn btn-sm btn-outline-success" style="margin-top:0.45rem;"><i class="fa-solid fa-file-image"></i> View Uploaded Receipt</a>`
+            : '';
+
+        if (data.delivery_status === 'SENT_VIA_SMTP') {
+            resultBox.innerHTML = `
+                <div class="alert alert-success" style="padding:0.7rem 0.85rem; margin:0; font-size:0.84rem;">
+                    <div><strong><i class="fa-solid fa-circle-check"></i> Email Sent Directly to Department!</strong></div>
+                    <div style="margin-top:0.25rem;">Coordinator: <strong>${escapeFeeHtml(data.recipient_contact_person)}</strong> (<code>${escapeFeeHtml(data.recipient_email)}</code>)</div>
+                    <div style="margin-top:0.15rem;">Subject: <span>${escapeFeeHtml(data.email_subject)}</span></div>
+                    <div>${viewBtn}</div>
+                </div>
+            `;
+            showToast(`Email sent directly to ${data.recipient_email}`);
+        } else {
+            const errNote = data.smtp_error
+                ? `<div style="margin-top:0.25rem; color:#991b1b;"><strong>SMTP Error:</strong> ${escapeFeeHtml(data.smtp_error)}</div>`
+                : `<div style="margin-top:0.25rem;">Server SMTP credentials are not configured yet (Admin Dashboard &rarr; Fee Receipts &amp; Mail). Click <strong>Send via Gmail Web</strong> below to send your fee email to <code>${escapeFeeHtml(data.recipient_email)}</code> right now:</div>`;
+            resultBox.innerHTML = `
+                <div class="alert alert-warning" style="padding:0.75rem 0.9rem; margin:0; font-size:0.83rem; background:#fffbeb; border:1px solid #f59e0b; color:#92400e;">
+                    <div><strong><i class="fa-solid fa-circle-exclamation"></i> Receipt Saved — Manual Send Needed Until Admin Enables SMTP</strong></div>
+                    <div style="margin-top:0.25rem;">Target Mail: <strong>${escapeFeeHtml(data.recipient_contact_person)}</strong> (<code>${escapeFeeHtml(data.recipient_email)}</code>)</div>
+                    ${errNote}
+                    <div>${gmailBtn}${mailtoBtn}${viewBtn}</div>
+                </div>
+            `;
+            showToast(`Saved! Click Send via Gmail Web to email ${data.recipient_email}`);
+        }
+    } catch (err) {
+        resultBox.innerHTML = '<div class="alert alert-danger" style="padding:0.55rem 0.75rem; margin:0;">Network error submitting fee receipt.</div>';
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+window.openPayFeesModal = openPayFeesModal;
+window.updateFeeDeptMailInfo = updateFeeDeptMailInfo;
+window.onFeeFileSelected = onFeeFileSelected;
+window.submitPayFeesForm = submitPayFeesForm;
 window.toggleMapView = toggleMapView;
 window.recenterMap = recenterMap;
 window.fitRouteBounds = fitRouteBounds;

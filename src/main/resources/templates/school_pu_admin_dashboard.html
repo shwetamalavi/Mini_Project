@@ -251,8 +251,7 @@
                                 <thead>
                                     <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569;">
                                         <th style="padding: 0.75rem;">Name</th>
-                                        <th style="padding: 0.75rem;">Username</th>
-                                        <th style="padding: 0.75rem;">Phone</th>
+                                        <th style="padding: 0.75rem;">Phone (+91)</th>
                                         <th style="padding: 0.75rem;">License No</th>
                                         <th style="padding: 0.75rem;">Experience</th>
                                         <th style="padding: 0.75rem;">Status</th>
@@ -261,8 +260,7 @@
                                 <tbody>
                                     <tr th:each="drv : ${drivers}" style="border-bottom: 1px solid #f1f5f9;">
                                         <td style="padding: 0.75rem; font-weight: 600;" th:text="${drv.fullName}">Raghavendra</td>
-                                        <td style="padding: 0.75rem; color: #64748b;" th:text="${drv.username}">schooldriver</td>
-                                        <td style="padding: 0.75rem;" th:text="${drv.phone}">9845123401</td>
+                                        <td style="padding: 0.75rem;" th:text="${drv.phone != null and !#strings.isEmpty(drv.phone) ? (#strings.startsWith(drv.phone, '+') ? drv.phone : '+91 ' + drv.phone) : '--'}">+91 9845123401</td>
                                         <td style="padding: 0.75rem;" th:text="${drv.licenseNumber}">DL-KA-14-123</td>
                                         <td style="padding: 0.75rem;" th:text="${drv.experienceYears} + ' Years'">8 Years</td>
                                         <td style="padding: 0.75rem;">
@@ -551,12 +549,11 @@
                     <input type="text" name="full_name" required placeholder="e.g. Ramesh Patil" style="width: 100%; padding: 0.55rem; border: 1px solid #cbd5e1; border-radius: 8px;">
                 </div>
                 <div style="margin-bottom: 0.75rem;">
-                    <label style="display: block; font-size: 0.85rem; font-weight: 600;">Username</label>
-                    <input type="text" name="username" required placeholder="e.g. driver_ramesh" style="width: 100%; padding: 0.55rem; border: 1px solid #cbd5e1; border-radius: 8px;">
-                </div>
-                <div style="margin-bottom: 0.75rem;">
-                    <label style="display: block; font-size: 0.85rem; font-weight: 600;">Phone Number</label>
-                    <input type="text" name="phone" required placeholder="e.g. 9845100000" style="width: 100%; padding: 0.55rem; border: 1px solid #cbd5e1; border-radius: 8px;">
+                    <label style="display: block; font-size: 0.85rem; font-weight: 600;">Mobile Number (+91)</label>
+                    <div style="display: flex; align-items: center;">
+                        <span style="background: #f1f5f9; border: 1px solid #cbd5e1; border-right: 0; padding: 0.55rem 0.65rem; border-radius: 8px 0 0 8px; font-weight: 700; color: #334155;">+91</span>
+                        <input type="text" name="phone" required placeholder="9845100000" style="width: 100%; padding: 0.55rem; border: 1px solid #cbd5e1; border-radius: 0 8px 8px 0;">
+                    </div>
                 </div>
                 <div style="margin-bottom: 0.75rem;">
                     <label style="display: block; font-size: 0.85rem; font-weight: 600;">Email</label>

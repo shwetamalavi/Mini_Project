@@ -383,6 +383,16 @@
                         <span>College Student Mgmt</span>
                         <span class="nav-badge" th:text="${college_student_stats != null ? college_student_stats.total : 0}">0</span>
                     </button>
+                    <button type="button" class="sidebar-nav-btn" th:if="${is_super_admin}" data-tab="admin-management" onclick="switchAdminTab('admin-management', this)">
+                        <i class="fa-solid fa-user-shield"></i>
+                        <span>Admin Management</span>
+                        <span class="nav-badge" th:text="${pending_admin_count != null ? pending_admin_count : 0}">0</span>
+                    </button>
+                    <button type="button" class="sidebar-nav-btn" data-tab="fee-mail" onclick="switchAdminTab('fee-mail', this)">
+                        <i class="fa-solid fa-envelope-circle-check"></i>
+                        <span>Fee Receipts &amp; Mail</span>
+                        <span class="nav-badge" th:text="${fee_payments != null ? #lists.size(fee_payments) : 0}">0</span>
+                    </button>
                     <button type="button" class="sidebar-nav-btn" data-tab="students" onclick="switchAdminTab('students', this)">
                         <i class="fa-solid fa-user-graduate"></i>
                         <span>Manage Students</span>
@@ -684,9 +694,8 @@
                                 <tr>
                                     <th>Driver ID</th>
                                     <th>Full Name</th>
-                                    <th>Username</th>
                                     <th>License Number</th>
-                                    <th>Phone</th>
+                                    <th>Phone (+91)</th>
                                     <th>Experience</th>
                                     <th>Assigned Route &amp; Bus</th>
                                     <th>Status</th>
@@ -697,9 +706,8 @@
                                 <tr th:each="d : ${drivers}">
                                     <td th:text="'#' + ${d.id}">#1</td>
                                     <td><strong><i class="fa-solid fa-user-tie"></i> <span th:text="${d.fullName}">Name</span></strong></td>
-                                    <td><span class="font-mono text-muted" th:text="${d.username}">user</span></td>
                                     <td><span class="font-mono font-semibold" th:text="${d.licenseNumber}">DL-KA-05</span></td>
-                                    <td th:text="${d.phone}">9876543210</td>
+                                    <td><span class="font-mono" th:text="${d.phone != null and !#strings.isEmpty(d.phone) ? (#strings.startsWith(d.phone, '+') ? d.phone : '+91 ' + d.phone) : '--'}">+91 9876543210</span></td>
                                     <td th:text="${d.experienceYears + ' yrs'}">8 yrs</td>
                                     <td>
                                         <div th:if="${d.assignedRouteId != null}" class="small">
@@ -790,7 +798,7 @@
                                     <select name="driver_id" id="panelAssignDriverId" class="form-select rounded-3" required>
                                         <option value="">-- Select Driver --</option>
                                         <option th:each="d : ${drivers}" th:value="${d.id}"
-                                                th:text="${d.fullName + ' (' + d.username + ')'}">Ramesh Kumar</option>
+                                                th:text="${d.fullName + (d.phone != null and !#strings.isEmpty(d.phone) ? ' (+91 ' + d.phone + ')' : '')}">Ramesh Kumar</option>
                                     </select>
                                 </div>
 
@@ -1398,6 +1406,282 @@
             </section>
 
             <!-- ==================================================== -->
+            <!-- TAB 6C: FEE RECEIPTS & DEPARTMENT EMAIL SETTINGS     -->
+            <!-- ==================================================== -->
+            <section id="tab-fee-mail" class="admin-tab-content">
+                <div class="table-card mb-4">
+                    <div class="table-card-header" style="flex-wrap: wrap; gap: 0.75rem;">
+                        <div>
+                            <h3><i class="fa-solid fa-paper-plane text-primary"></i> Automated Department Email Setup (Gmail SMTP)</h3>
+                            <p class="text-muted small">Configure a sender Gmail account + 16-character Google App Password so Student Pay Fees submissions automatically send receipts into department inboxes (e.g., <code>yhsahana2006@gmail.com</code>).</p>
+                        </div>
+                        <span th:if="${mail_config != null and mail_config.configured}" class="badge badge-success" style="font-size: 0.85rem;">
+                            <i class="fa-solid fa-check-circle"></i> SMTP Configured (<span th:text="${mail_config.username}">sender</span>)
+                        </span>
+                        <span th:unless="${mail_config != null and mail_config.configured}" class="badge badge-danger" style="font-size: 0.85rem;">
+                            <i class="fa-solid fa-triangle-exclamation"></i> SMTP Not Configured Yet
+                        </span>
+                    </div>
+                    <form method="POST" action="/admin/fee-payments/mail-config" style="padding: 1.25rem;">
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>SMTP Host</label>
+                                <input type="text" name="smtp_host" class="form-control" th:value="${mail_config != null ? mail_config.host : 'smtp.gmail.com'}" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>SMTP Port</label>
+                                <input type="number" name="smtp_port" class="form-control" th:value="${mail_config != null ? mail_config.port : 587}" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-half">
+                                <label>Sender Gmail / Email *</label>
+                                <input type="email" name="smtp_username" class="form-control" th:value="${mail_config != null ? mail_config.username : ''}" placeholder="e.g. transitx.pesitm@gmail.com" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Gmail App Password (16 chars) *</label>
+                                <input type="password" name="smtp_password" class="form-control" placeholder="16-char Google App Password (leave blank to keep existing)">
+                                <small class="text-muted">Create under Google Account &rarr; Security &rarr; 2-Step Verification &rarr; App passwords.</small>
+                            </div>
+                        </div>
+                        <div class="form-row" style="align-items: flex-end;">
+                            <div class="form-group col-half">
+                                <label>Test Recipient Email</label>
+                                <input type="email" name="test_recipient" class="form-control" value="yhsahana2006@gmail.com">
+                            </div>
+                            <div class="form-group col-half" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                                <button type="submit" name="send_test" value="true" class="btn btn-primary">
+                                    <i class="fa-solid fa-vial-circle-check"></i> Save &amp; Send Test Mail
+                                </button>
+                                <button type="submit" name="send_test" value="false" class="btn btn-outline-secondary">
+                                    Save Only
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-receipt text-success"></i> Student Fee Submissions &amp; Delivery Logs</h3>
+                            <p class="text-muted small">View uploaded payment screenshots and send/resend receipts to each department mailbox</p>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Student &amp; Mail ID</th>
+                                    <th>USN &amp; Dept</th>
+                                    <th>Year / Sec / Sem</th>
+                                    <th>Target Dept Mail</th>
+                                    <th>Receipt</th>
+                                    <th>Delivery Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="fp : ${fee_payments}">
+                                    <td th:text="'#' + ${fp.id}">#1</td>
+                                    <td>
+                                        <strong th:text="${fp.studentName}">Name</strong>
+                                        <div class="small text-muted" th:text="${fp.studentEmail ?: '--'}">mail@pesitm.edu</div>
+                                    </td>
+                                    <td>
+                                        <div class="font-mono font-semibold" th:text="${fp.usn}">4PM</div>
+                                        <div class="small text-primary font-semibold" th:text="${fp.department}">CSE</div>
+                                    </td>
+                                    <td>
+                                        <span class="small" th:text="${fp.studyYear + ' • Sec ' + fp.section + ' • ' + fp.semester}">Year</span>
+                                    </td>
+                                    <td>
+                                        <div class="small font-semibold" th:text="${fp.recipientContactPerson}">Coordinator</div>
+                                        <code class="small" th:text="${fp.recipientEmail}">yhsahana2006@gmail.com</code>
+                                    </td>
+                                    <td>
+                                        <a th:href="@{'/student/fee-receipts/' + ${fp.receiptFilename}}" target="_blank" class="btn btn-sm btn-outline-primary">
+                                            <i class="fa-solid fa-image"></i> View File
+                                        </a>
+                                    </td>
+                                    <td>
+                                        <span th:if="${fp.emailDeliveryStatus == 'SENT_VIA_SMTP'}" class="badge badge-success">Sent via SMTP</span>
+                                        <span th:if="${fp.emailDeliveryStatus != 'SENT_VIA_SMTP'}" class="badge badge-warning" th:text="${fp.emailDeliveryStatus}">Pending SMTP</span>
+                                    </td>
+                                    <td>
+                                        <form method="POST" th:action="@{'/admin/fee-payments/resend/' + ${fp.id}}" style="display:inline;">
+                                            <button type="submit" class="btn btn-sm btn-outline-success">
+                                                <i class="fa-solid fa-paper-plane"></i> Send / Resend
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(fee_payments)}">
+                                    <td colspan="8" class="text-center py-4 text-muted">No student fee submissions yet.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
+            <!-- TAB 6D: SUPER ADMIN - ADMIN MANAGEMENT & RBAC        -->
+            <!-- ==================================================== -->
+            <section id="tab-admin-management" class="admin-tab-content" th:if="${is_super_admin}">
+                <!-- KPI Summary -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #f59e0b;">
+                        <div class="text-muted small font-semibold">PENDING REQUESTS</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #d97706;" th:text="${admin_mgmt_stats != null ? admin_mgmt_stats.pending : 0}">0</div>
+                    </div>
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #16a34a;">
+                        <div class="text-muted small font-semibold">APPROVED ACTIVE ADMINS</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #16a34a;" th:text="${admin_mgmt_stats != null ? admin_mgmt_stats.approved_active : 0}">0</div>
+                    </div>
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #dc2626;">
+                        <div class="text-muted small font-semibold">REJECTED REQUESTS</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #dc2626;" th:text="${admin_mgmt_stats != null ? admin_mgmt_stats.rejected : 0}">0</div>
+                    </div>
+                    <div class="table-card" style="padding: 1.1rem 1.25rem; margin-bottom: 0; border-left: 4px solid #64748b;">
+                        <div class="text-muted small font-semibold">DEACTIVATED / FORMER</div>
+                        <div style="font-size: 1.8rem; font-weight: 800; color: #475569;" th:text="${admin_mgmt_stats != null ? admin_mgmt_stats.deactivated : 0}">0</div>
+                    </div>
+                </div>
+
+                <!-- Pending Requests Card -->
+                <div class="table-card mb-4">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-user-clock text-warning"></i> Pending Admin Registration Requests</h3>
+                            <p class="text-muted small">Exclusive Super Admin authorization: review, approve, or reject newly registered Admins</p>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table id="tablePendingAdmins" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Admin ID</th>
+                                    <th>Name</th>
+                                    <th>Official Email</th>
+                                    <th>Phone</th>
+                                    <th>Department</th>
+                                    <th>Registered Date</th>
+                                    <th>Approval Status</th>
+                                    <th>Super Admin Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="pa : ${pending_admins}">
+                                    <td th:text="'#' + ${pa.adminId}">#1</td>
+                                    <td><strong th:text="${pa.name}">Name</strong></td>
+                                    <td><code th:text="${pa.email}">email@pesitm.edu</code></td>
+                                    <td th:text="${pa.phone}">9876543210</td>
+                                    <td th:text="${pa.department}">CSE</td>
+                                    <td><span class="small" th:text="${pa.createdDate != null ? #temporals.format(pa.createdDate, 'dd MMM yyyy HH:mm') : '--'}">--</span></td>
+                                    <td><span class="badge badge-warning">PENDING</span></td>
+                                    <td>
+                                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                            <form method="POST" th:action="@{'/admin/management/approve/' + ${pa.adminId}}" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-success">
+                                                    <i class="fa-solid fa-check"></i> Approve
+                                                </button>
+                                            </form>
+                                            <form method="POST" th:action="@{'/admin/management/reject/' + ${pa.adminId}}" onsubmit="return confirm('Reject this admin registration request?')" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-danger">
+                                                    <i class="fa-solid fa-xmark"></i> Reject
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr th:if="${#lists.isEmpty(pending_admins)}">
+                                    <td colspan="8" class="text-center py-4 text-muted">No pending admin registration requests.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- All Admin Accounts & Replacement Management -->
+                <div class="table-card">
+                    <div class="table-card-header">
+                        <div>
+                            <h3><i class="fa-solid fa-users-gear text-primary"></i> All Admin Accounts &amp; Replacement History</h3>
+                            <p class="text-muted small">Deactivate departing admins without deleting historical transport &amp; student records</p>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table id="tableAllAdmins" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Admin ID</th>
+                                    <th>Name &amp; Phone</th>
+                                    <th>Email</th>
+                                    <th>Department</th>
+                                    <th>Role</th>
+                                    <th>Approval Status</th>
+                                    <th>Active Status</th>
+                                    <th>Approved By / Date</th>
+                                    <th>Manage Access</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="adm : ${all_admins}">
+                                    <td th:text="'#' + ${adm.adminId}">#1</td>
+                                    <td>
+                                        <strong th:text="${adm.name}">Admin</strong>
+                                        <div class="small text-muted" th:text="${adm.phone}">9876543210</div>
+                                    </td>
+                                    <td><code th:text="${adm.email}">admin@pesitm.edu</code></td>
+                                    <td th:text="${adm.department}">CSE</td>
+                                    <td>
+                                        <span th:if="${adm.role == 'SUPER_ADMIN'}" class="badge" style="background:#7c3aed; color:#fff;">SUPER ADMIN</span>
+                                        <span th:if="${adm.role != 'SUPER_ADMIN'}" class="badge badge-primary">ADMIN</span>
+                                    </td>
+                                    <td>
+                                        <span th:if="${adm.approvalStatus == 'APPROVED'}" class="badge badge-success">APPROVED</span>
+                                        <span th:if="${adm.approvalStatus == 'PENDING'}" class="badge badge-warning">PENDING</span>
+                                        <span th:if="${adm.approvalStatus == 'REJECTED'}" class="badge badge-danger">REJECTED</span>
+                                    </td>
+                                    <td>
+                                        <span th:if="${adm.activeStatus}" class="badge badge-success">Active</span>
+                                        <span th:unless="${adm.activeStatus}" class="badge badge-secondary">Inactive</span>
+                                    </td>
+                                    <td>
+                                        <div class="small" th:text="${adm.approvedByName ?: '--'}">--</div>
+                                        <div class="small text-muted" th:text="${adm.approvedDate != null ? #temporals.format(adm.approvedDate, 'dd MMM yyyy HH:mm') : '--'}">--</div>
+                                    </td>
+                                    <td>
+                                        <span th:if="${adm.role == 'SUPER_ADMIN'}" class="text-muted small"><i class="fa-solid fa-lock"></i> Primary Super Admin</span>
+                                        <div th:if="${adm.role != 'SUPER_ADMIN'}" style="display:flex; gap:5px; flex-wrap:wrap;">
+                                            <form th:if="${adm.approvalStatus == 'APPROVED' and adm.activeStatus}" method="POST" th:action="@{'/admin/management/deactivate/' + ${adm.adminId}}" onsubmit="return confirm('Deactivate this admin account immediately? Existing historical data will be preserved.')" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                    <i class="fa-solid fa-user-slash"></i> Deactivate
+                                                </button>
+                                            </form>
+                                            <form th:if="${adm.approvalStatus == 'APPROVED' and !adm.activeStatus}" method="POST" th:action="@{'/admin/management/reactivate/' + ${adm.adminId}}" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-outline-success">
+                                                    <i class="fa-solid fa-user-check"></i> Reactivate
+                                                </button>
+                                            </form>
+                                            <form th:if="${adm.approvalStatus == 'PENDING'}" method="POST" th:action="@{'/admin/management/approve/' + ${adm.adminId}}" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-success">Approve</button>
+                                            </form>
+                                            <form th:if="${adm.approvalStatus == 'PENDING'}" method="POST" th:action="@{'/admin/management/reject/' + ${adm.adminId}}" style="display:inline;">
+                                                <button type="submit" class="btn btn-sm btn-danger">Reject</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================================================== -->
             <!-- TAB 7: ANALYTICS & REPORTS -->
             <!-- ==================================================== -->
             <section id="tab-reports" class="admin-tab-content">
@@ -1603,12 +1887,15 @@
                     <div class="modal-body">
                         <div class="form-row">
                             <div class="form-group col-half">
-                                <label>Username *</label>
-                                <input type="text" name="username" class="form-control" placeholder="driver4" required>
-                            </div>
-                            <div class="form-group col-half">
                                 <label>Full Name *</label>
                                 <input type="text" name="full_name" class="form-control" placeholder="e.g. Anand Gowda" required>
+                            </div>
+                            <div class="form-group col-half">
+                                <label>Mobile Number (+91) *</label>
+                                <div style="display:flex; align-items:center;">
+                                    <span style="background:#f1f5f9; border:1px solid #cbd5e1; border-right:0; padding:0.45rem 0.65rem; border-radius:6px 0 0 6px; font-weight:700; color:#334155;">+91</span>
+                                    <input type="tel" name="phone" class="form-control" placeholder="9876543299" style="border-radius:0 6px 6px 0;" required>
+                                </div>
                             </div>
                         </div>
                         <div class="form-row">
@@ -1617,18 +1904,8 @@
                                 <input type="email" name="email" class="form-control" placeholder="anand@pesit.edu" required>
                             </div>
                             <div class="form-group col-half">
-                                <label>Initial Password</label>
-                                <input type="text" name="password" class="form-control" value="driver123" required>
-                            </div>
-                        </div>
-                        <div class="form-row">
-                            <div class="form-group col-half">
                                 <label>License Number *</label>
                                 <input type="text" name="license_number" class="form-control" placeholder="DL-KA-05-2022-7711" required>
-                            </div>
-                            <div class="form-group col-half">
-                                <label>Phone Number *</label>
-                                <input type="tel" name="phone" class="form-control" placeholder="9876543299" required>
                             </div>
                         </div>
                         <div class="form-group mb-3">
@@ -1638,7 +1915,7 @@
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" onclick="closeModal('modalAddDriver')">Cancel</button>
-                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Register Driver</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Add Driver</button>
                     </div>
                 </form>
             </div>

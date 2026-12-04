@@ -32,4 +32,6 @@ build/
 ### VS Code ###
 .vscode/
 .transitx_worker.env
+.transitx_mail.env
+uploads/
 cloudflare-worker/.wrangler/

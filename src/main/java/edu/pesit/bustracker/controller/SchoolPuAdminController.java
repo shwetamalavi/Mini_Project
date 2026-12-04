@@ -2,6 +2,7 @@ package edu.pesit.bustracker.controller;
 
 import edu.pesit.bustracker.dao.*;
 import edu.pesit.bustracker.model.*;
+import edu.pesit.bustracker.service.AdminAuthService;
 import edu.pesit.bustracker.service.PasswordService;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Controller;
@@ -25,10 +26,11 @@ public class SchoolPuAdminController {
     private final UserDao userDao;
     private final ParentDao parentDao;
     private final PasswordService passwordService;
+    private final AdminAuthService adminAuthService;
 
     public SchoolPuAdminController(BusDao busDao, DriverDao driverDao, RouteDao routeDao,
                                    TripDao tripDao, UserDao userDao, ParentDao parentDao,
-                                   PasswordService passwordService) {
+                                   PasswordService passwordService, AdminAuthService adminAuthService) {
         this.busDao = busDao;
         this.driverDao = driverDao;
         this.routeDao = routeDao;
@@ -36,11 +38,11 @@ public class SchoolPuAdminController {
         this.userDao = userDao;
         this.parentDao = parentDao;
         this.passwordService = passwordService;
+        this.adminAuthService = adminAuthService;
     }
 
     private boolean isAdmin(HttpSession session) {
-        String role = (String) session.getAttribute("role");
-        return "admin".equalsIgnoreCase(role);
+        return adminAuthService.requireActiveAdmin(session) != null;
     }
 
     @GetMapping("/dashboard")
@@ -138,7 +140,7 @@ public class SchoolPuAdminController {
 
     // --- DRIVER MANAGEMENT ---
     @PostMapping("/driver/add")
-    public String addDriver(@RequestParam("username") String username,
+    public String addDriver(@RequestParam(value = "username", required = false) String username,
                             @RequestParam("full_name") String fullName,
                             @RequestParam("email") String email,
                             @RequestParam("phone") String phone,
@@ -148,9 +150,16 @@ public class SchoolPuAdminController {
                             HttpSession session, RedirectAttributes redirectAttributes) {
         if (!isAdmin(session)) return "redirect:/login";
         try {
+            String normalizedPhone = DriverDao.normalizeIndianPhoneLast10(phone);
+            if (normalizedPhone.length() != 10) {
+                normalizedPhone = phone != null ? phone.trim() : "";
+            }
+            String internalUsername = (username != null && !username.isBlank())
+                    ? username.trim()
+                    : driverDao.generateUniqueDriverUsername(fullName, normalizedPhone);
             String hash = passwordService.hashPassword(password);
-            driverDao.createDriver(username.trim(), email.trim(), hash, fullName.trim(), licenseNumber.trim(), phone.trim(), experienceYears, "available");
-            redirectAttributes.addFlashAttribute("success", "Driver registered successfully.");
+            driverDao.createDriver(internalUsername, email.trim(), hash, fullName.trim(), licenseNumber.trim(), normalizedPhone, experienceYears, "available");
+            redirectAttributes.addFlashAttribute("success", "Driver added successfully.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Failed to register driver: " + e.getMessage());
         }

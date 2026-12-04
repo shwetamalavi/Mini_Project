@@ -1639,6 +1639,17 @@
                     <span id="sideLabelHelp">How to use this app</span>
                 </div>
             </button>
+
+            <div class="sidebar-divider"></div>
+
+            <!-- 11. Pay College Fees -->
+            <button type="button" class="sidebar-item" onclick="openPayFeesModal()">
+                <div class="sidebar-item-left">
+                    <i class="fa-solid fa-qrcode text-success"></i>
+                    <span id="sideLabelPayFees">Pay Fees</span>
+                </div>
+                <span class="sidebar-item-badge" style="background: #dcfce7; color: #166534;">QR + Upload</span>
+            </button>
         </div>
 
         <!-- Sidebar Footer -->
@@ -1937,6 +1948,142 @@
         </div>
     </div>
 
+    <!-- 11. Pay College Fees Modal -->
+    <div id="payFeesModal" class="wmt-modal-backdrop">
+        <div class="wmt-modal-box" style="max-width: 820px; width: 95%; max-height: 92vh; overflow-y: auto;">
+            <div class="wmt-modal-header">
+                <h3><i class="fa-solid fa-indian-rupee-sign text-success"></i> PESITM College Fee Payment &amp; Receipt Submission</h3>
+                <button type="button" class="wmt-modal-close" onclick="closeAllModals()">&times;</button>
+            </div>
+            <div class="wmt-modal-body">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem; align-items: start;">
+
+                    <!-- Official Fee Scanner Card -->
+                    <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 1rem; text-align: center;">
+                        <div style="font-weight: 800; color: #0f172a; font-size: 0.95rem; margin-bottom: 0.35rem;">FOR COLLEGE FEE PAYMENT ONLY</div>
+                        <div style="font-size: 0.78rem; color: #475569; margin-bottom: 0.65rem;">
+                            Scan the UPI QR Code below to pay college fees (State Bank - 4098)
+                        </div>
+                        <img src="/images/pesitm_fee_qr.jpg?v=2" alt="College Fee Payment QR Scanner"
+                             style="width: 100%; max-width: 240px; border-radius: 12px; border: 1.5px solid #94a3b8; background: #1e293b; box-shadow: 0 4px 12px rgba(15,23,42,0.12);">
+                        <div style="margin-top: 0.65rem; text-align: left; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 0.76rem; color: #92400e;">
+                            <strong>Mandatory Details:</strong><br>
+                            1) Mention your Regular / Temporary USN and Contact Number in the UPI <em>Add Note / Message</em> box.<br>
+                            2) Upload your payment screenshot (with UTR) below to forward it to your department Accounts Coordinator.
+                        </div>
+                    </div>
+
+                    <!-- Fee Submission Form -->
+                    <form id="payFeesForm" onsubmit="submitPayFeesForm(event)" enctype="multipart/form-data">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                            <div style="grid-column: 1 / -1;">
+                                <label style="font-weight: 700; font-size: 0.84rem;">Enter Your Name *</label>
+                                <input type="text" id="feeStudentName" name="student_name" class="form-control"
+                                       th:value="${student_registration != null ? student_registration.fullName : (student_name ?: '')}"
+                                       placeholder="Full Name" required>
+                            </div>
+
+                            <div>
+                                <label style="font-weight: 700; font-size: 0.84rem;">Enter Your USN *</label>
+                                <input type="text" id="feeUsn" name="usn" class="form-control"
+                                       th:value="${student_registration != null ? (student_registration.usn ?: student_registration.studentIdCode) : ''}"
+                                       placeholder="e.g. 4PM23CS042" required>
+                            </div>
+
+                            <div>
+                                <label style="font-weight: 700; font-size: 0.84rem;">Department *</label>
+                                <select id="feeDepartment" name="department" class="form-control" onchange="updateFeeDeptMailInfo()" required>
+                                    <option value="">-- Select Branch --</option>
+                                    <option value="CSE">CSE</option>
+                                    <option value="ECE">ECE</option>
+                                    <option value="ISE">ISE</option>
+                                    <option value="EEE">EEE</option>
+                                    <option value="CV">CV (Civil)</option>
+                                    <option value="CSE(DS)">CSE(DS)</option>
+                                    <option value="CSD">CSD</option>
+                                    <option value="AI&ML">AI&amp;ML</option>
+                                    <option value="CE">CE</option>
+                                    <option value="ME">ME</option>
+                                    <option value="MBA">MBA</option>
+                                    <option value="MCA">MCA</option>
+                                </select>
+                            </div>
+
+                            <div id="feeDeptRoutePreview" style="grid-column: 1 / -1; display: none; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 0.55rem 0.75rem; font-size: 0.8rem; color: #1e40af;"></div>
+
+                            <div>
+                                <label style="font-weight: 700; font-size: 0.84rem;">Which Year *</label>
+                                <select id="feeYear" name="study_year" class="form-control" required>
+                                    <option value="">-- Select Year --</option>
+                                    <option value="First Year">First Year</option>
+                                    <option value="Second Year">Second Year</option>
+                                    <option value="Third Year">Third Year</option>
+                                    <option value="Fourth Year">Fourth Year</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label style="font-weight: 700; font-size: 0.84rem;">Section *</label>
+                                <input type="text" id="feeSection" name="section" class="form-control" placeholder="e.g. A, B, C" maxlength="10" required>
+                            </div>
+
+                            <div>
+                                <label style="font-weight: 700; font-size: 0.84rem;">Sem *</label>
+                                <select id="feeSemester" name="semester" class="form-control" required>
+                                    <option value="">-- Select Sem --</option>
+                                    <option value="1st Sem">1st Sem</option>
+                                    <option value="2nd Sem">2nd Sem</option>
+                                    <option value="3rd Sem">3rd Sem</option>
+                                    <option value="4th Sem">4th Sem</option>
+                                    <option value="5th Sem">5th Sem</option>
+                                    <option value="6th Sem">6th Sem</option>
+                                    <option value="7th Sem">7th Sem</option>
+                                    <option value="8th Sem">8th Sem</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label style="font-weight: 700; font-size: 0.84rem;">Contact Number</label>
+                                <input type="tel" id="feeContactPhone" name="contact_phone" class="form-control"
+                                       th:value="${student_registration != null ? student_registration.phone : ''}"
+                                       placeholder="10-digit mobile">
+                            </div>
+
+                            <div style="grid-column: 1 / -1;">
+                                <label style="font-weight: 700; font-size: 0.84rem;">Enter Your Mail ID *</label>
+                                <input type="email" id="feeStudentEmail" name="student_email" class="form-control"
+                                       th:value="${student_registration != null ? student_registration.email : ''}"
+                                       placeholder="e.g. teju@gmail.com" required>
+                            </div>
+
+                            <div style="grid-column: 1 / -1;">
+                                <label style="font-weight: 700; font-size: 0.84rem;">UTR / Transaction Ref No. (Optional)</label>
+                                <input type="text" id="feeUtrNumber" name="utr_number" class="form-control" placeholder="12-digit UPI / UTR number">
+                            </div>
+
+                            <div style="grid-column: 1 / -1;">
+                                <label style="font-weight: 700; font-size: 0.84rem;">Upload Fee Screenshot / Receipt File *</label>
+                                <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; background: #f8fafc; border: 1.5px dashed #94a3b8; border-radius: 8px; padding: 0.6rem 0.75rem;">
+                                    <label for="feeReceiptFile" class="btn btn-sm btn-outline-primary" style="margin: 0; cursor: pointer;">
+                                        <i class="fa-solid fa-upload"></i> Upload File / Screenshot
+                                    </label>
+                                    <input type="file" id="feeReceiptFile" name="receipt_file" accept="image/*,.pdf" style="display: none;" onchange="onFeeFileSelected(this)" required>
+                                    <span id="feeSelectedFileName" class="small text-muted">No file chosen (PNG, JPG, PDF up to 10MB)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="feeSubmitResult" style="display: none; margin-top: 0.85rem;"></div>
+
+                        <button type="submit" id="btnSubmitPayFees" class="btn btn-success" style="width: 100%; margin-top: 0.9rem; font-weight: 700; padding: 0.65rem;">
+                            <i class="fa-solid fa-paper-plane"></i> Submit &amp; Send to Department Email
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Floating Global Toast -->
     <div id="wmtToast" class="wmt-toast">
         <i class="fa-solid fa-circle-check text-success"></i>
@@ -2019,6 +2166,6 @@
     <script src="/js/firebase_gps_sync.js?v=61"></script>
 
     <!-- Student Dashboard Map & Tracking Logic with Cache-Busting Version Query -->
-    <script src="/js/student_map.js?v=63"></script>
+    <script src="/js/student_map.js?v=66"></script>
 </body>
 </html>

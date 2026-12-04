@@ -5,10 +5,12 @@ import edu.pesit.bustracker.dao.LocationDao;
 import edu.pesit.bustracker.dao.RouteDao;
 import edu.pesit.bustracker.dao.TripDao;
 import edu.pesit.bustracker.model.*;
+import edu.pesit.bustracker.service.AdminAuthService;
 import edu.pesit.bustracker.service.HaversineService;
 import edu.pesit.bustracker.service.LiveLocationStreamService;
 import edu.pesit.bustracker.service.ReverseGeocodingService;
 import edu.pesit.bustracker.service.RoutingService;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +36,7 @@ public class ApiController {
     private final LiveLocationStreamService liveLocationStreamService;
     private final RoutingService routingService;
     private final ReverseGeocodingService reverseGeocodingService;
+    private final AdminAuthService adminAuthService;
 
     @Value("${app.firebase.api-key:}")
     private String firebaseApiKey;
@@ -55,7 +58,8 @@ public class ApiController {
 
     public ApiController(BusDao busDao, RouteDao routeDao, LocationDao locationDao, TripDao tripDao,
             HaversineService haversineService, LiveLocationStreamService liveLocationStreamService,
-            RoutingService routingService, ReverseGeocodingService reverseGeocodingService) {
+            RoutingService routingService, ReverseGeocodingService reverseGeocodingService,
+            AdminAuthService adminAuthService) {
         this.busDao = busDao;
         this.routeDao = routeDao;
         this.locationDao = locationDao;
@@ -64,10 +68,14 @@ public class ApiController {
         this.liveLocationStreamService = liveLocationStreamService;
         this.routingService = routingService;
         this.reverseGeocodingService = reverseGeocodingService;
+        this.adminAuthService = adminAuthService;
     }
 
     @GetMapping("/admin/active-fleet-locations")
-    public ResponseEntity<Map<String, Object>> getActiveFleetLocations() {
+    public ResponseEntity<Map<String, Object>> getActiveFleetLocations(HttpSession session) {
+        if (adminAuthService.requireActiveAdmin(session) == null) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Access denied: Active Admin authorization required."));
+        }
         Map<String, Object> resp = new HashMap<>();
         List<Trip> activeTrips = tripDao.findAllActiveTrips();
         List<Map<String, Object>> fleet = new ArrayList<>();
@@ -333,7 +341,10 @@ public class ApiController {
     }
 
     @PostMapping("/admin/routes")
-    public ResponseEntity<Map<String, Object>> createRouteApi(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<Map<String, Object>> createRouteApi(@RequestBody Map<String, Object> payload, HttpSession session) {
+        if (adminAuthService.requireActiveAdmin(session) == null) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Access denied: Active Admin authorization required."));
+        }
         Map<String, Object> resp = new HashMap<>();
         try {
             String routeName = (String) payload.get("route_name");
@@ -375,7 +386,10 @@ public class ApiController {
     }
 
     @PutMapping("/admin/routes/{id}")
-    public ResponseEntity<Map<String, Object>> updateRouteApi(@PathVariable("id") int id, @RequestBody Map<String, Object> payload) {
+    public ResponseEntity<Map<String, Object>> updateRouteApi(@PathVariable("id") int id, @RequestBody Map<String, Object> payload, HttpSession session) {
+        if (adminAuthService.requireActiveAdmin(session) == null) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Access denied: Active Admin authorization required."));
+        }
         Map<String, Object> resp = new HashMap<>();
         try {
             String routeName = (String) payload.get("route_name");
@@ -403,7 +417,10 @@ public class ApiController {
     }
 
     @DeleteMapping("/admin/routes/{id}")
-    public ResponseEntity<Map<String, Object>> deleteRouteApi(@PathVariable("id") int id) {
+    public ResponseEntity<Map<String, Object>> deleteRouteApi(@PathVariable("id") int id, HttpSession session) {
+        if (adminAuthService.requireActiveAdmin(session) == null) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Access denied: Active Admin authorization required."));
+        }
         Map<String, Object> resp = new HashMap<>();
         try {
             routeDao.deleteRoute(id);
@@ -418,7 +435,10 @@ public class ApiController {
     }
 
     @PostMapping("/admin/routes/{id}/toggle-status")
-    public ResponseEntity<Map<String, Object>> toggleRouteStatusApi(@PathVariable("id") int id) {
+    public ResponseEntity<Map<String, Object>> toggleRouteStatusApi(@PathVariable("id") int id, HttpSession session) {
+        if (adminAuthService.requireActiveAdmin(session) == null) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Access denied: Active Admin authorization required."));
+        }
         Map<String, Object> resp = new HashMap<>();
         try {
             routeDao.toggleRouteStatus(id);

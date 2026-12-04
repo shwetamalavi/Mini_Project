@@ -1443,7 +1443,8 @@
 
             <!-- Login Form -->
             <form method="POST" action="/login" id="loginForm">
-                
+                <input type="hidden" id="loginRoleHint" name="login_role_hint" value="student">
+
                 <!-- Email / Username Input -->
                 <div class="input-pill-wrapper">
                     <input 
@@ -1491,6 +1492,64 @@
                 <button type="submit" class="btn-signin-pill" id="btnLoginSubmit">
                     <i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In
                 </button>
+
+                <!-- Admin Registration Link -->
+                <div id="adminAuthOptions" style="display: none; margin-top: 0.85rem; padding: 0.65rem 0.9rem; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 0.82rem; color: #334155; text-align: center;">
+                    New Department Admin? <a href="/admin/register" style="color: #0266cc; font-weight: 700;">Register for Super Admin Approval</a>
+                </div>
+            </form>
+
+            <!-- Driver Sign In Form (Full Name + Default +91 Mobile Verification vs Admin DB) -->
+            <form method="POST" action="/login/driver" id="driverLoginForm" style="display: none;">
+                <input type="hidden" name="country_code" value="+91">
+
+                <!-- Driver Full Name -->
+                <div class="input-pill-wrapper">
+                    <input
+                        type="text"
+                        id="driverFullName"
+                        name="full_name"
+                        class="input-pill-field"
+                        placeholder="Driver Full Name (e.g. Manjunath Swamy)"
+                        th:value="${drv_full_name}"
+                        required
+                        autocomplete="name"
+                        oninput="resetDriverMobileVerification()"
+                    >
+                    <i class="fa-solid fa-user-tie input-pill-icon"></i>
+                </div>
+
+                <!-- Mobile Number with Default +91 -->
+                <div class="input-pill-wrapper" style="display: flex; align-items: center; border-radius: 9999px; border: 1.5px solid #e2e8f0; background: #ffffff; height: 48px; overflow: hidden;">
+                    <span style="display: inline-flex; align-items: center; gap: 0.35rem; background: #f1f5f9; color: #0f172a; font-weight: 700; font-size: 0.92rem; height: 100%; padding: 0 0.95rem 0 1.15rem; border-right: 1.5px solid #e2e8f0; white-space: nowrap;">
+                        <i class="fa-solid fa-phone" style="color: #0266cc; font-size: 0.85rem;"></i> +91
+                    </span>
+                    <input
+                        type="tel"
+                        id="driverPhone"
+                        name="phone"
+                        class="input-pill-field"
+                        style="flex: 1; min-width: 0; border: none; border-radius: 0; box-shadow: none; height: 100%; padding: 0 1rem;"
+                        placeholder="10-digit Mobile Number"
+                        th:value="${drv_phone}"
+                        maxlength="14"
+                        required
+                        autocomplete="tel-national"
+                        oninput="resetDriverMobileVerification()"
+                    >
+                </div>
+
+                <!-- Step 1: Verify Mobile Number against Admin Database -->
+                <button type="button" id="btnVerifyDriverMobile" onclick="verifyDriverMobile()"
+                        style="width: 100%; height: 44px; border-radius: 9999px; border: 1.5px solid #0266cc; background: #eff6ff; color: #0266cc; font-weight: 700; font-size: 0.92rem; cursor: pointer; margin-bottom: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
+                    <i class="fa-solid fa-mobile-screen-button"></i> Verify Mobile Number (+91)
+                </button>
+
+                <div id="driverVerifyStatus" style="display: none; margin-bottom: 0.9rem; font-size: 0.84rem; padding: 0.65rem 0.9rem; border-radius: 12px;"></div>
+
+                <button type="submit" class="btn-signin-pill" id="btnDriverLoginSubmit" disabled style="opacity: 0.6; cursor: not-allowed;">
+                    <i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In as Driver
+                </button>
             </form>
 
             <!-- Bottom Support & Registration Links -->
@@ -1519,28 +1578,117 @@
             const btnStudent = document.getElementById('roleBtnStudent');
             const btnDriver = document.getElementById('roleBtnDriver');
             const btnAdmin = document.getElementById('roleBtnAdmin');
+            const standardForm = document.getElementById('loginForm');
+            const driverForm = document.getElementById('driverLoginForm');
+            const roleHint = document.getElementById('loginRoleHint');
+            const adminOpts = document.getElementById('adminAuthOptions');
             const userInput = document.getElementById('username');
             const pwdInput = document.getElementById('password');
+            const drvNameInput = document.getElementById('driverFullName');
+            const drvPhoneInput = document.getElementById('driverPhone');
 
             btnStudent.classList.remove('active');
             btnDriver.classList.remove('active');
             btnAdmin.classList.remove('active');
 
+            if (role === 'driver') {
+                btnDriver.classList.add('active');
+                if (standardForm) standardForm.style.display = 'none';
+                if (driverForm) driverForm.style.display = 'block';
+                if (drvNameInput && !drvNameInput.value) drvNameInput.value = 'Manjunath Swamy';
+                if (drvPhoneInput && !drvPhoneInput.value) drvPhoneInput.value = '9876543212';
+                showToast('Driver Sign-In: Enter Name & +91 Mobile Number and click Verify');
+                return;
+            }
+
+            if (standardForm) standardForm.style.display = 'block';
+            if (driverForm) driverForm.style.display = 'none';
+
             if (role === 'student') {
                 btnStudent.classList.add('active');
+                if (roleHint) roleHint.value = 'student';
+                if (adminOpts) adminOpts.style.display = 'none';
+                userInput.placeholder = 'Email / Username';
                 userInput.value = 'student1';
                 pwdInput.value = 'student123';
                 showToast('Role: Student selected (Credentials auto-filled)');
-            } else if (role === 'driver') {
-                btnDriver.classList.add('active');
-                userInput.value = 'driver1';
-                pwdInput.value = 'driver123';
-                showToast('Role: Driver selected (Credentials auto-filled)');
             } else if (role === 'admin') {
                 btnAdmin.classList.add('active');
-                userInput.value = 'admin';
-                pwdInput.value = 'admin123';
-                showToast('Role: Admin selected (Credentials auto-filled)');
+                if (roleHint) roleHint.value = 'admin';
+                if (adminOpts) adminOpts.style.display = 'block';
+                userInput.placeholder = 'Registered Email ID (Approved Admins Only)';
+                userInput.value = '';
+                pwdInput.value = '';
+                showToast('Admin Sign-In: Enter your approved Email ID & Password');
+            }
+        }
+
+        function resetDriverMobileVerification() {
+            const statusBox = document.getElementById('driverVerifyStatus');
+            const submitBtn = document.getElementById('btnDriverLoginSubmit');
+            if (statusBox) statusBox.style.display = 'none';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.style.opacity = '0.6';
+                submitBtn.style.cursor = 'not-allowed';
+            }
+        }
+
+        async function verifyDriverMobile() {
+            const nameEl = document.getElementById('driverFullName');
+            const phoneEl = document.getElementById('driverPhone');
+            const statusBox = document.getElementById('driverVerifyStatus');
+            const submitBtn = document.getElementById('btnDriverLoginSubmit');
+
+            const fullName = nameEl ? nameEl.value.trim() : '';
+            const phone = phoneEl ? phoneEl.value.trim() : '';
+
+            statusBox.style.display = 'block';
+            statusBox.style.background = '#eff6ff';
+            statusBox.style.color = '#1e40af';
+            statusBox.style.border = '1px solid #bfdbfe';
+            statusBox.textContent = 'Checking driver name and +91 mobile number in Admin database...';
+
+            try {
+                const resp = await fetch('/login/driver/verify-mobile', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        full_name: fullName,
+                        country_code: '+91',
+                        phone: phone
+                    })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) {
+                    statusBox.style.background = '#fef2f2';
+                    statusBox.style.color = '#991b1b';
+                    statusBox.style.border = '1px solid #fecaca';
+                    statusBox.textContent = data.error || 'Driver verification failed.';
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
+                        submitBtn.style.opacity = '0.6';
+                        submitBtn.style.cursor = 'not-allowed';
+                    }
+                    return;
+                }
+
+                statusBox.style.background = '#f0fdf4';
+                statusBox.style.color = '#166534';
+                statusBox.style.border = '1px solid #bbf7d0';
+                statusBox.textContent = data.message || `Verified against Admin records (${data.verified_phone}). Click Sign In as Driver.`;
+
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.style.opacity = '1';
+                    submitBtn.style.cursor = 'pointer';
+                    submitBtn.focus();
+                }
+            } catch (err) {
+                statusBox.style.background = '#fef2f2';
+                statusBox.style.color = '#991b1b';
+                statusBox.style.border = '1px solid #fecaca';
+                statusBox.textContent = 'Network error verifying against database.';
             }
         }
 

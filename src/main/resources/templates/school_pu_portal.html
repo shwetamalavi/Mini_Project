@@ -168,14 +168,10 @@
                         </button>
                     </form>
 
-                    <!-- Admin -->
-                    <form method="POST" action="/login" style="margin: 0;">
-                        <input type="hidden" name="username" value="admin">
-                        <input type="hidden" name="password" value="admin123">
-                        <button type="submit" class="btn btn-sm" style="background: #f1f5f9; border: 1px solid #64748b; color: #1e293b; font-weight: 600; padding: 0.5rem 0.85rem; border-radius: 8px; cursor: pointer;">
-                            <i class="fa-solid fa-shield-halved"></i> Administrator
-                        </button>
-                    </form>
+                    <!-- Admin Sign In Link (Approved Admins Only - No 1-Click Bypass) -->
+                    <a href="/login?role=admin" class="btn btn-sm" style="background: #f1f5f9; border: 1px solid #64748b; color: #1e293b; font-weight: 600; padding: 0.5rem 0.85rem; border-radius: 8px; text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem;">
+                        <i class="fa-solid fa-shield-halved"></i> Administrator Sign In
+                    </a>
                 </div>
             </div>
 

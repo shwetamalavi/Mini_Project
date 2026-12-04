@@ -250,3 +250,57 @@ CREATE TABLE IF NOT EXISTS student_verification_otps (
     CONSTRAINT fk_otp_official_student FOREIGN KEY (official_student_id)
         REFERENCES official_college_students(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 12: student_fee_payments
+-- College fee payment submissions & screenshots routed by department.
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS student_fee_payments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL,
+    student_name VARCHAR(120) NOT NULL,
+    student_email VARCHAR(120) NULL,
+    usn VARCHAR(40) NOT NULL,
+    department VARCHAR(50) NOT NULL,
+    study_year VARCHAR(30) NOT NULL,
+    section VARCHAR(20) NOT NULL,
+    semester VARCHAR(20) NOT NULL,
+    contact_phone VARCHAR(20) NULL,
+    utr_number VARCHAR(80) NULL,
+    recipient_email VARCHAR(120) NOT NULL,
+    recipient_contact_person VARCHAR(100) NOT NULL,
+    email_subject VARCHAR(255) NOT NULL,
+    receipt_filename VARCHAR(255) NOT NULL,
+    receipt_original_name VARCHAR(255) NULL,
+    email_delivery_status VARCHAR(50) NOT NULL DEFAULT 'LOGGED_FOR_DEPARTMENT',
+    submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fee_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE SET NULL,
+    INDEX idx_fee_usn (usn),
+    INDEX idx_fee_dept (department, recipient_email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 13: admins
+-- Admin & exclusive Super Admin authorization, approval, and RBAC audit.
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS admins (
+    admin_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL UNIQUE,
+    name VARCHAR(120) NOT NULL,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    phone VARCHAR(20) NOT NULL,
+    department VARCHAR(100) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('ADMIN', 'SUPER_ADMIN') NOT NULL DEFAULT 'ADMIN',
+    approval_status ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    approved_by INT NULL,
+    approved_date TIMESTAMP NULL,
+    active_status BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT fk_admin_user FOREIGN KEY (user_id)
+        REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT fk_admin_approved_by FOREIGN KEY (approved_by)
+        REFERENCES admins(admin_id) ON DELETE SET NULL,
+    INDEX idx_admin_status (role, approval_status, active_status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -127,6 +127,63 @@ public class DriverDao {
         }
     }
 
+    public static String normalizeIndianPhoneLast10(String phone) {
+        if (phone == null) return "";
+        String digits = phone.replaceAll("[^0-9]", "");
+        if (digits.length() > 10) {
+            digits = digits.substring(digits.length() - 10);
+        }
+        return digits;
+    }
+
+    private static String normalizeName(String name) {
+        return name == null ? "" : name.trim().replaceAll("\\s+", " ").toLowerCase();
+    }
+
+    public Driver findActiveDriverByNameAndPhone(String fullName, String phoneInput) {
+        String targetName = normalizeName(fullName);
+        String targetPhone10 = normalizeIndianPhoneLast10(phoneInput);
+        if (targetName.isEmpty() || targetPhone10.length() != 10) {
+            return null;
+        }
+        String sql = BASE_DRIVER_QUERY + " WHERE u.is_active = TRUE";
+        List<Driver> allActive = jdbcTemplate.query(sql, driverRowMapper);
+        for (Driver d : allActive) {
+            if ("inactive".equalsIgnoreCase(d.getStatus())) {
+                continue;
+            }
+            if (normalizeName(d.getFullName()).equals(targetName)
+                    && normalizeIndianPhoneLast10(d.getPhone()).equals(targetPhone10)) {
+                return d;
+            }
+        }
+        return null;
+    }
+
+    public String generateUniqueDriverUsername(String fullName, String phone) {
+        String phone10 = normalizeIndianPhoneLast10(phone);
+        String base = !phone10.isEmpty()
+                ? "drv_" + phone10
+                : "drv_" + normalizeName(fullName).replaceAll("[^a-z0-9]", "");
+        if (base.equals("drv_")) {
+            base = "drv_user";
+        }
+        if (base.length() > 40) {
+            base = base.substring(0, 40);
+        }
+        String candidate = base;
+        int suffix = 1;
+        while (true) {
+            Integer cnt = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE LOWER(username) = ?", Integer.class, candidate.toLowerCase());
+            if (cnt == null || cnt == 0) {
+                return candidate;
+            }
+            candidate = base + "_" + suffix;
+            suffix++;
+        }
+    }
+
     @Transactional
     public void createDriver(String username, String email, String passwordHash, String fullName,
                              String licenseNumber, String phone, int experienceYears, String status) {

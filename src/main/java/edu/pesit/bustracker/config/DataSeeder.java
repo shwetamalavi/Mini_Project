@@ -257,9 +257,9 @@ public class DataSeeder implements CommandLineRunner {
     private void migrateAndSeedSchoolPuData() {
         System.out.println("[Seeder] Verifying School & PU Bus module schema and initial data...");
         try {
-            // 1. Allow 'parent' role in users table
+            // 1. Allow 'parent' and 'super_admin' roles in users table
             try {
-                jdbcTemplate.execute("ALTER TABLE users MODIFY COLUMN role ENUM('student', 'driver', 'admin', 'parent') NOT NULL");
+                jdbcTemplate.execute("ALTER TABLE users MODIFY COLUMN role ENUM('student', 'driver', 'admin', 'parent', 'super_admin') NOT NULL");
             } catch (Exception e) {
                 System.out.println("[Migration] Note on users role: " + e.getMessage());
             }
@@ -642,6 +642,38 @@ public class DataSeeder implements CommandLineRunner {
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
                 """);
 
+                jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS student_fee_payments (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        user_id INT NULL,
+                        student_name VARCHAR(120) NOT NULL,
+                        student_email VARCHAR(120) NULL,
+                        usn VARCHAR(40) NOT NULL,
+                        department VARCHAR(50) NOT NULL,
+                        study_year VARCHAR(30) NOT NULL,
+                        section VARCHAR(20) NOT NULL,
+                        semester VARCHAR(20) NOT NULL,
+                        contact_phone VARCHAR(20) NULL,
+                        utr_number VARCHAR(80) NULL,
+                        recipient_email VARCHAR(120) NOT NULL,
+                        recipient_contact_person VARCHAR(100) NOT NULL,
+                        email_subject VARCHAR(255) NOT NULL,
+                        receipt_filename VARCHAR(255) NOT NULL,
+                        receipt_original_name VARCHAR(255) NULL,
+                        email_delivery_status VARCHAR(50) NOT NULL DEFAULT 'LOGGED_FOR_DEPARTMENT',
+                        submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        CONSTRAINT fk_fee_user FOREIGN KEY (user_id)
+                            REFERENCES users(id) ON DELETE SET NULL,
+                        INDEX idx_fee_usn (usn),
+                        INDEX idx_fee_dept (department, recipient_email)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+                try {
+                    jdbcTemplate.execute("ALTER TABLE student_fee_payments ADD COLUMN student_email VARCHAR(120) NULL AFTER student_name");
+                } catch (Exception ignored) {
+                    // Column already exists
+                }
+
                 // Idempotently link pre-seeded college demo students (student1 / student2) if not yet in official_college_students
                 Integer officialCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM official_college_students", Integer.class);
                 if (officialCount == null || officialCount == 0) {
@@ -691,6 +723,96 @@ public class DataSeeder implements CommandLineRunner {
                 }
             } catch (Exception e) {
                 System.out.println("[Seeder] Note on official college students schema: " + e.getMessage());
+            }
+
+            // 15. Secure Admin & Super Admin Authorization table + exclusive Super Admin seed
+            try {
+                jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS admins (
+                        admin_id INT AUTO_INCREMENT PRIMARY KEY,
+                        user_id INT NULL UNIQUE,
+                        name VARCHAR(120) NOT NULL,
+                        email VARCHAR(120) NOT NULL UNIQUE,
+                        phone VARCHAR(20) NOT NULL,
+                        department VARCHAR(100) NOT NULL,
+                        password_hash VARCHAR(255) NOT NULL,
+                        role ENUM('ADMIN', 'SUPER_ADMIN') NOT NULL DEFAULT 'ADMIN',
+                        approval_status ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+                        created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        approved_by INT NULL,
+                        approved_date TIMESTAMP NULL,
+                        active_status BOOLEAN NOT NULL DEFAULT FALSE,
+                        CONSTRAINT fk_admin_user FOREIGN KEY (user_id)
+                            REFERENCES users(id) ON DELETE SET NULL,
+                        CONSTRAINT fk_admin_approved_by FOREIGN KEY (approved_by)
+                            REFERENCES admins(admin_id) ON DELETE SET NULL,
+                        INDEX idx_admin_status (role, approval_status, active_status)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+
+                // Seed exclusive Super Admin account (only 1 allowed)
+                Integer superAdminCount = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM admins WHERE role = 'SUPER_ADMIN'", Integer.class);
+                if (superAdminCount == null || superAdminCount == 0) {
+                    String superHash = passwordService.hashPassword("SuperAdmin@123");
+                    Integer superUserId = null;
+                    try {
+                        superUserId = jdbcTemplate.queryForObject(
+                                "SELECT id FROM users WHERE LOWER(email) = 'superadmin@pesitm.edu' OR LOWER(username) = 'superadmin' LIMIT 1",
+                                Integer.class);
+                    } catch (Exception ignored) {}
+
+                    if (superUserId == null) {
+                        jdbcTemplate.update(
+                            "INSERT INTO users (username, email, password_hash, full_name, role, is_active) VALUES (?, ?, ?, ?, 'super_admin', TRUE)",
+                            "superadmin", "superadmin@pesitm.edu", superHash, "PESITM Super Admin"
+                        );
+                        superUserId = jdbcTemplate.queryForObject(
+                                "SELECT id FROM users WHERE LOWER(email) = 'superadmin@pesitm.edu' LIMIT 1",
+                                Integer.class);
+                    } else {
+                        jdbcTemplate.update(
+                            "UPDATE users SET role = 'super_admin', is_active = TRUE WHERE id = ?",
+                            superUserId
+                        );
+                    }
+
+                    jdbcTemplate.update("""
+                        INSERT IGNORE INTO admins
+                            (user_id, name, email, phone, department, password_hash, role, approval_status, approved_date, active_status)
+                        VALUES (?, 'PESITM Super Admin', 'superadmin@pesitm.edu', '9900000001', 'Central Administration', ?, 'SUPER_ADMIN', 'APPROVED', NOW(), TRUE)
+                    """, superUserId, superHash);
+                }
+
+                // Backfill existing pre-seeded 'admin' users into admins table as APPROVED ADMIN so existing admin login keeps working
+                Integer superAdminId = null;
+                try {
+                    superAdminId = jdbcTemplate.queryForObject(
+                            "SELECT admin_id FROM admins WHERE role = 'SUPER_ADMIN' ORDER BY admin_id ASC LIMIT 1",
+                            Integer.class);
+                } catch (Exception ignored) {}
+
+                jdbcTemplate.update("""
+                    INSERT IGNORE INTO admins
+                        (user_id, name, email, phone, department, password_hash, role, approval_status, approved_by, approved_date, active_status)
+                    SELECT
+                        u.id,
+                        u.full_name,
+                        u.email,
+                        '9000000000',
+                        'Transport & Administration',
+                        u.password_hash,
+                        'ADMIN',
+                        'APPROVED',
+                        ?,
+                        NOW(),
+                        u.is_active
+                    FROM users u
+                    LEFT JOIN admins a ON a.user_id = u.id
+                    WHERE LOWER(u.role) = 'admin' AND a.admin_id IS NULL
+                """, superAdminId);
+            } catch (Exception e) {
+                System.out.println("[Seeder] Note on admins authorization schema: " + e.getMessage());
             }
 
             System.out.println("[Seeder] School & PU Bus module schema and initial data ready!");

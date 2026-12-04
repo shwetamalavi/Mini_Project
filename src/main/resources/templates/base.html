@@ -43,8 +43,9 @@
                     <a th:if="${session.role == 'driver'}" href="/driver/dashboard" class="nav-item">
                         <i class="fa-solid fa-gauge-high"></i> Driver Console
                     </a>
-                    <a th:if="${session.role == 'admin'}" href="/admin/dashboard" class="nav-item">
-                        <i class="fa-solid fa-shield-halved"></i> Admin Console
+                    <a th:if="${session.role == 'admin' or session.role == 'super_admin'}" href="/admin/dashboard" class="nav-item">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <span th:text="${session.role == 'super_admin' ? 'Super Admin Console' : 'Admin Console'}">Admin Console</span>
                     </a>
                     <a th:if="${session.role == 'parent'}" href="/school-pu/parent/dashboard" class="nav-item">
                         <i class="fa-solid fa-children"></i> Parent Portal

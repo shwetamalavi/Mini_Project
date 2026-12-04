@@ -2,7 +2,9 @@ package edu.pesit.bustracker.controller;
 
 import edu.pesit.bustracker.dao.*;
 import edu.pesit.bustracker.model.*;
+import edu.pesit.bustracker.service.AdminAuthService;
 import edu.pesit.bustracker.service.CollegeStudentService;
+import edu.pesit.bustracker.service.FeePaymentService;
 import edu.pesit.bustracker.service.PasswordService;
 import edu.pesit.bustracker.service.StudentSpreadsheetService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -36,12 +38,16 @@ public class AdminController {
     private final CollegeStudentDao collegeStudentDao;
     private final CollegeStudentService collegeStudentService;
     private final StudentSpreadsheetService studentSpreadsheetService;
+    private final FeePaymentService feePaymentService;
+    private final AdminAuthService adminAuthService;
 
     public AdminController(BusDao busDao, DriverDao driverDao, RouteDao routeDao,
                            TripDao tripDao, UserDao userDao, PasswordService passwordService,
                            CollegeStudentDao collegeStudentDao,
                            CollegeStudentService collegeStudentService,
-                           StudentSpreadsheetService studentSpreadsheetService) {
+                           StudentSpreadsheetService studentSpreadsheetService,
+                           FeePaymentService feePaymentService,
+                           AdminAuthService adminAuthService) {
         this.busDao = busDao;
         this.driverDao = driverDao;
         this.routeDao = routeDao;
@@ -51,18 +57,41 @@ public class AdminController {
         this.collegeStudentDao = collegeStudentDao;
         this.collegeStudentService = collegeStudentService;
         this.studentSpreadsheetService = studentSpreadsheetService;
+        this.feePaymentService = feePaymentService;
+        this.adminAuthService = adminAuthService;
     }
 
     private boolean isAdmin(HttpSession session) {
-        String role = (String) session.getAttribute("role");
-        return "admin".equalsIgnoreCase(role);
+        return adminAuthService.requireActiveAdmin(session) != null;
     }
 
     @GetMapping("/dashboard")
     public String dashboard(HttpSession session, Model model, RedirectAttributes redirectAttributes) {
-        if (!isAdmin(session)) {
-            redirectAttributes.addFlashAttribute("error", "Access denied: Administrator privileges required.");
-            return "redirect:/login";
+        AdminAccount currentAdmin = adminAuthService.requireActiveAdmin(session);
+        if (currentAdmin == null) {
+            redirectAttributes.addFlashAttribute("error", "Access denied: Approved and active Administrator privileges required.");
+            return "redirect:/login?role=admin";
+        }
+        boolean isSuperAdmin = adminAuthService.isSuperAdmin(currentAdmin);
+        model.addAttribute("current_admin", currentAdmin);
+        model.addAttribute("is_super_admin", isSuperAdmin);
+        if (isSuperAdmin) {
+            List<AdminAccount> allAdmins = adminAuthService.listAllAdmins();
+            List<AdminAccount> pendingAdmins = adminAuthService.listPendingAdmins();
+            long approvedActive = allAdmins.stream().filter(a -> "APPROVED".equalsIgnoreCase(a.getApprovalStatus()) && Boolean.TRUE.equals(a.getActiveStatus())).count();
+            long rejectedCount = allAdmins.stream().filter(a -> "REJECTED".equalsIgnoreCase(a.getApprovalStatus())).count();
+            long deactivatedCount = allAdmins.stream().filter(a -> "APPROVED".equalsIgnoreCase(a.getApprovalStatus()) && !Boolean.TRUE.equals(a.getActiveStatus())).count();
+            model.addAttribute("all_admins", allAdmins);
+            model.addAttribute("pending_admins", pendingAdmins);
+            model.addAttribute("pending_admin_count", pendingAdmins.size());
+            model.addAttribute("admin_mgmt_stats", Map.of(
+                    "pending", pendingAdmins.size(),
+                    "approved_active", approvedActive,
+                    "rejected", rejectedCount,
+                    "deactivated", deactivatedCount
+            ));
+        } else {
+            model.addAttribute("pending_admin_count", 0);
         }
 
         // Gather fleet KPI statistics
@@ -97,6 +126,8 @@ public class AdminController {
         model.addAttribute("official_students", collegeStudentDao.findAll(null, null));
         model.addAttribute("college_student_stats", collegeStudentDao.getSummaryCounts());
         model.addAttribute("catalog_stops", routeDao.searchCatalogStops(""));
+        model.addAttribute("fee_payments", feePaymentService.getAllRecentPayments());
+        model.addAttribute("mail_config", feePaymentService.getMailConfigStatus());
         model.addAttribute("app_title", "TRANSITX-Real-Time bus Tracking and ETA System");
         model.addAttribute("college_name", "PES Institute of Technology (PESIT)");
 
@@ -151,19 +182,26 @@ public class AdminController {
 
     // Driver Management
     @PostMapping("/driver/add")
-    public String addDriver(@RequestParam("username") String username,
+    public String addDriver(@RequestParam(value = "username", required = false) String username,
                             @RequestParam("full_name") String fullName,
                             @RequestParam("email") String email,
-                            @RequestParam("password") String password,
+                            @RequestParam(value = "password", defaultValue = "driver123") String password,
                             @RequestParam("license_number") String licenseNumber,
                             @RequestParam("phone") String phone,
                             @RequestParam(value = "experience_years", defaultValue = "0") int exp,
                             HttpSession session, RedirectAttributes redirectAttributes) {
         if (!isAdmin(session)) return "redirect:/login";
         try {
+            String normalizedPhone = edu.pesit.bustracker.dao.DriverDao.normalizeIndianPhoneLast10(phone);
+            if (normalizedPhone.length() != 10) {
+                normalizedPhone = phone != null ? phone.trim() : "";
+            }
+            String internalUsername = (username != null && !username.isBlank())
+                    ? username.trim()
+                    : driverDao.generateUniqueDriverUsername(fullName, normalizedPhone);
             String hash = passwordService.hashPassword(password);
-            driverDao.createDriver(username.trim(), email.trim(), hash, fullName.trim(), licenseNumber.trim(), phone.trim(), exp, "available");
-            redirectAttributes.addFlashAttribute("success", "Driver registered successfully.");
+            driverDao.createDriver(internalUsername, email.trim(), hash, fullName.trim(), licenseNumber.trim(), normalizedPhone, exp, "available");
+            redirectAttributes.addFlashAttribute("success", "Driver added successfully.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Driver creation failed: " + e.getMessage());
         }
@@ -315,7 +353,11 @@ public class AdminController {
                              HttpSession session, RedirectAttributes redirectAttributes) {
         if (!isAdmin(session)) return "redirect:/login";
         try {
-            driverDao.updateDriver(id, fullName.trim(), email.trim(), licenseNumber.trim(), phone.trim(), exp, status.trim());
+            String normalizedPhone = edu.pesit.bustracker.dao.DriverDao.normalizeIndianPhoneLast10(phone);
+            if (normalizedPhone.length() != 10) {
+                normalizedPhone = phone != null ? phone.trim() : "";
+            }
+            driverDao.updateDriver(id, fullName.trim(), email.trim(), licenseNumber.trim(), normalizedPhone, exp, status.trim());
             redirectAttributes.addFlashAttribute("success", "Driver profile updated successfully.");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", "Driver update failed: " + e.getMessage());
@@ -788,5 +830,115 @@ public class AdminController {
         Map<String, Object> result = studentSpreadsheetService.importRows(rows);
         result.put("stats", collegeStudentDao.getSummaryCounts());
         return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/fee-payments/mail-config")
+    public String saveFeeMailConfig(@RequestParam(value = "smtp_host", defaultValue = "smtp.gmail.com") String smtpHost,
+                                    @RequestParam(value = "smtp_port", defaultValue = "587") Integer smtpPort,
+                                    @RequestParam("smtp_username") String smtpUsername,
+                                    @RequestParam(value = "smtp_password", required = false) String smtpPassword,
+                                    @RequestParam(value = "send_test", defaultValue = "false") boolean sendTest,
+                                    @RequestParam(value = "test_recipient", required = false) String testRecipient,
+                                    HttpSession session,
+                                    RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+        Map<String, Object> res = feePaymentService.saveAndVerifyMailConfig(
+                smtpHost, smtpPort, smtpUsername, smtpPassword, sendTest, testRecipient);
+        if (Boolean.TRUE.equals(res.get("success"))) {
+            redirectAttributes.addFlashAttribute("success", String.valueOf(res.get("message")));
+        } else {
+            redirectAttributes.addFlashAttribute("error", String.valueOf(res.get("error")));
+        }
+        return "redirect:/admin/dashboard?tab=fee-mail";
+    }
+
+    @PostMapping("/fee-payments/resend/{id}")
+    public String resendFeePayment(@PathVariable("id") int id,
+                                   HttpSession session,
+                                   RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login";
+        Map<String, Object> res = feePaymentService.resendFeePaymentEmail(id);
+        if (Boolean.TRUE.equals(res.get("success"))) {
+            redirectAttributes.addFlashAttribute("success", String.valueOf(res.get("message")));
+        } else {
+            redirectAttributes.addFlashAttribute("error", String.valueOf(res.get("error")));
+        }
+        return "redirect:/admin/dashboard?tab=fee-mail";
+    }
+
+    // ================================================================
+    // Super Admin Exclusive Admin Management (Approve, Reject, Replace)
+    // ================================================================
+    @PostMapping("/management/approve/{id}")
+    public String approveAdminAccount(@PathVariable("id") int id, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            redirectAttributes.addFlashAttribute("error", "Forbidden (403): Only Super Admin can approve admin accounts.");
+            return isAdmin(session) ? "redirect:/admin/dashboard" : "redirect:/login?role=admin";
+        }
+        Map<String, Object> res = adminAuthService.approveAdmin(session, id);
+        if (Boolean.TRUE.equals(res.get("success"))) {
+            redirectAttributes.addFlashAttribute("success", String.valueOf(res.get("message")));
+        } else {
+            redirectAttributes.addFlashAttribute("error", String.valueOf(res.get("error")));
+        }
+        return "redirect:/admin/dashboard?tab=admin-management";
+    }
+
+    @PostMapping("/management/reject/{id}")
+    public String rejectAdminAccount(@PathVariable("id") int id, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            redirectAttributes.addFlashAttribute("error", "Forbidden (403): Only Super Admin can reject admin accounts.");
+            return isAdmin(session) ? "redirect:/admin/dashboard" : "redirect:/login?role=admin";
+        }
+        Map<String, Object> res = adminAuthService.rejectAdmin(session, id);
+        if (Boolean.TRUE.equals(res.get("success"))) {
+            redirectAttributes.addFlashAttribute("success", String.valueOf(res.get("message")));
+        } else {
+            redirectAttributes.addFlashAttribute("error", String.valueOf(res.get("error")));
+        }
+        return "redirect:/admin/dashboard?tab=admin-management";
+    }
+
+    @PostMapping("/management/deactivate/{id}")
+    public String deactivateAdminAccount(@PathVariable("id") int id, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            redirectAttributes.addFlashAttribute("error", "Forbidden (403): Only Super Admin can deactivate admin accounts.");
+            return isAdmin(session) ? "redirect:/admin/dashboard" : "redirect:/login?role=admin";
+        }
+        Map<String, Object> res = adminAuthService.deactivateAdmin(session, id);
+        if (Boolean.TRUE.equals(res.get("success"))) {
+            redirectAttributes.addFlashAttribute("success", String.valueOf(res.get("message")));
+        } else {
+            redirectAttributes.addFlashAttribute("error", String.valueOf(res.get("error")));
+        }
+        return "redirect:/admin/dashboard?tab=admin-management";
+    }
+
+    @PostMapping("/management/reactivate/{id}")
+    public String reactivateAdminAccount(@PathVariable("id") int id, HttpSession session, RedirectAttributes redirectAttributes) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            redirectAttributes.addFlashAttribute("error", "Forbidden (403): Only Super Admin can reactivate admin accounts.");
+            return isAdmin(session) ? "redirect:/admin/dashboard" : "redirect:/login?role=admin";
+        }
+        Map<String, Object> res = adminAuthService.reactivateAdmin(session, id);
+        if (Boolean.TRUE.equals(res.get("success"))) {
+            redirectAttributes.addFlashAttribute("success", String.valueOf(res.get("message")));
+        } else {
+            redirectAttributes.addFlashAttribute("error", String.valueOf(res.get("error")));
+        }
+        return "redirect:/admin/dashboard?tab=admin-management";
+    }
+
+    @GetMapping("/management/list")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> listAdminAccountsApi(HttpSession session) {
+        if (adminAuthService.requireSuperAdmin(session) == null) {
+            return ResponseEntity.status(403).body(Map.of("success", false, "error", "Forbidden: Super Admin access required."));
+        }
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "admins", adminAuthService.listAllAdmins(),
+                "pending", adminAuthService.listPendingAdmins()
+        ));
     }
 }

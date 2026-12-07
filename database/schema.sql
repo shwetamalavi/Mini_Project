@@ -304,3 +304,26 @@ CREATE TABLE IF NOT EXISTS admins (
         REFERENCES admins(admin_id) ON DELETE SET NULL,
     INDEX idx_admin_status (role, approval_status, active_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ====================================================================
+-- Table 14: trip_route_changes
+-- Audit history of automatic route deviations, OSRM reroutes & admin stop adjustments.
+-- (Note: routes.original_route_geometry and trips.active_route_geometry /
+--  route_version / route_deviation_status / next_required_stop_id / last_gps_update
+--  are migrated idempotently at startup without touching master route rows.)
+-- ====================================================================
+CREATE TABLE IF NOT EXISTS trip_route_changes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    trip_id INT NOT NULL,
+    route_version INT NOT NULL DEFAULT 1,
+    event_type VARCHAR(40) NOT NULL,
+    reason VARCHAR(255) NULL,
+    bus_lat DECIMAL(10, 8) NULL,
+    bus_lon DECIMAL(11, 8) NULL,
+    next_stop_id INT NULL,
+    road_distance_km DECIMAL(8, 2) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_rc_trip FOREIGN KEY (trip_id)
+        REFERENCES trips(id) ON DELETE CASCADE,
+    INDEX idx_rc_trip_time (trip_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

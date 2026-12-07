@@ -41,6 +41,32 @@ public class TripDao {
         } catch (Exception ignored) {
             t.setBroadcasterSessionId(null);
         }
+        try { t.setActiveRouteGeometry(rs.getString("active_route_geometry")); } catch (Exception ignored) {}
+        try {
+            int rv = rs.getInt("route_version");
+            if (!rs.wasNull()) t.setRouteVersion(rv);
+        } catch (Exception ignored) {}
+        try {
+            String rds = rs.getString("route_deviation_status");
+            if (rds != null) t.setRouteDeviationStatus(rds);
+        } catch (Exception ignored) {}
+        try { t.setConsecutiveOffRoute(rs.getInt("consecutive_off_route")); } catch (Exception ignored) {}
+        try { t.setConsecutiveOnRoute(rs.getInt("consecutive_on_route")); } catch (Exception ignored) {}
+        try {
+            int nrs = rs.getInt("next_required_stop_id");
+            if (!rs.wasNull()) t.setNextRequiredStopId(nrs);
+        } catch (Exception ignored) {}
+        try {
+            if (rs.getTimestamp("last_gps_update") != null) {
+                t.setLastGpsUpdate(rs.getTimestamp("last_gps_update").toLocalDateTime());
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (rs.getTimestamp("rerouted_at") != null) {
+                t.setReroutedAt(rs.getTimestamp("rerouted_at").toLocalDateTime());
+            }
+        } catch (Exception ignored) {}
+        try { t.setRerouteReason(rs.getString("reroute_reason")); } catch (Exception ignored) {}
 
         // Joined fields
         t.setBusNumber(rs.getString("bus_number"));
@@ -241,5 +267,75 @@ public class TripDao {
             LIMIT ?
         """;
         return jdbcTemplate.query(sql, tripRowMapper, driverId, limit);
+    }
+
+    public void updateLastGpsUpdate(int tripId) {
+        try {
+            jdbcTemplate.update("UPDATE trips SET last_gps_update = CURRENT_TIMESTAMP WHERE id = ?", tripId);
+        } catch (Exception ignored) {}
+    }
+
+    public void updateDynamicRouteState(int tripId, String activeRouteGeometry, int routeVersion,
+                                        String deviationStatus, int consecutiveOff, int consecutiveOn,
+                                        Integer nextRequiredStopId, String rerouteReason, boolean updateReroutedAt) {
+        if (updateReroutedAt) {
+            jdbcTemplate.update("""
+                UPDATE trips
+                SET active_route_geometry = ?, route_version = ?, route_deviation_status = ?,
+                    consecutive_off_route = ?, consecutive_on_route = ?,
+                    next_required_stop_id = ?, reroute_reason = ?, rerouted_at = CURRENT_TIMESTAMP,
+                    last_gps_update = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, activeRouteGeometry, routeVersion, deviationStatus,
+                    consecutiveOff, consecutiveOn, nextRequiredStopId, rerouteReason, tripId);
+        } else {
+            jdbcTemplate.update("""
+                UPDATE trips
+                SET active_route_geometry = ?, route_version = ?, route_deviation_status = ?,
+                    consecutive_off_route = ?, consecutive_on_route = ?,
+                    next_required_stop_id = ?, reroute_reason = ?,
+                    last_gps_update = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, activeRouteGeometry, routeVersion, deviationStatus,
+                    consecutiveOff, consecutiveOn, nextRequiredStopId, rerouteReason, tripId);
+        }
+    }
+
+    public void adminOverrideNextStop(int tripId, int nextStopId) {
+        jdbcTemplate.update("""
+            UPDATE trips
+            SET next_required_stop_id = ?, reroute_reason = 'Updated by Admin stop override'
+            WHERE id = ? AND status = 'active'
+        """, nextStopId, tripId);
+    }
+
+    public void recordRouteChange(int tripId, int routeVersion, String eventType, String reason,
+                                  java.math.BigDecimal busLat, java.math.BigDecimal busLon,
+                                  Integer nextStopId, Double roadDistanceKm) {
+        try {
+            jdbcTemplate.update("""
+                INSERT INTO trip_route_changes
+                    (trip_id, route_version, event_type, reason, bus_lat, bus_lon, next_stop_id, road_distance_km)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, tripId, routeVersion, eventType, reason, busLat, busLon, nextStopId,
+                    roadDistanceKm != null ? java.math.BigDecimal.valueOf(roadDistanceKm) : null);
+        } catch (Exception ignored) {}
+    }
+
+    public List<java.util.Map<String, Object>> findRouteChangesByTripId(int tripId) {
+        try {
+            return jdbcTemplate.queryForList("""
+                SELECT rc.id, rc.trip_id, rc.route_version, rc.event_type, rc.reason,
+                       rc.bus_lat, rc.bus_lon, rc.next_stop_id, bs.stop_name AS next_stop_name,
+                       rc.road_distance_km, rc.created_at
+                FROM trip_route_changes rc
+                LEFT JOIN bus_stops bs ON rc.next_stop_id = bs.id
+                WHERE rc.trip_id = ?
+                ORDER BY rc.id DESC
+                LIMIT 20
+            """, tripId);
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 }

@@ -10,6 +10,7 @@ import edu.pesit.bustracker.model.BusStop;
 import edu.pesit.bustracker.model.Driver;
 import edu.pesit.bustracker.model.Route;
 import edu.pesit.bustracker.model.Trip;
+import edu.pesit.bustracker.service.DynamicRoutingService;
 import edu.pesit.bustracker.service.LiveLocationStreamService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,15 +37,18 @@ public class DriverController {
     private final TripDao tripDao;
     private final LocationDao locationDao;
     private final LiveLocationStreamService liveLocationStreamService;
+    private final DynamicRoutingService dynamicRoutingService;
 
     public DriverController(DriverDao driverDao, BusDao busDao, RouteDao routeDao, TripDao tripDao,
-            LocationDao locationDao, LiveLocationStreamService liveLocationStreamService) {
+            LocationDao locationDao, LiveLocationStreamService liveLocationStreamService,
+            DynamicRoutingService dynamicRoutingService) {
         this.driverDao = driverDao;
         this.busDao = busDao;
         this.routeDao = routeDao;
         this.tripDao = tripDao;
         this.locationDao = locationDao;
         this.liveLocationStreamService = liveLocationStreamService;
+        this.dynamicRoutingService = dynamicRoutingService;
     }
 
     @GetMapping("/dashboard")
@@ -177,6 +181,9 @@ public class DriverController {
             synchronized (("driver-start-" + driver.getId()).intern()) {
                 trip = tripDao.startTrip(driver.getId(), busId, routeId, notes, sessionToken);
             }
+            try {
+                dynamicRoutingService.ensureOriginalRouteGeometry(route);
+            } catch (Exception ignored) {}
             resp.put("success", true);
             resp.put("message", "Trip started successfully. This device is the authorized GPS broadcaster.");
             resp.put("trip", trip);
@@ -343,6 +350,15 @@ public class DriverController {
 
             locationDao.recordLocation(tripId, busId, lat, lon, accuracy, speed, heading);
 
+            // Automatic consecutive GPS deviation check & active rerouting (never blocks/fails GPS saving)
+            Trip updatedTrip = activeTrip;
+            try {
+                Double accVal = accuracy != null ? accuracy.doubleValue() : null;
+                updatedTrip = dynamicRoutingService.processLiveGpsUpdate(activeTrip, lat.doubleValue(), lon.doubleValue(), accVal);
+            } catch (Exception routingEx) {
+                System.err.println("[DynamicRouting notice]: " + routingEx.getMessage());
+            }
+
             Map<String, Object> liveEvent = new HashMap<>();
             liveEvent.put("trip_id", activeTrip.getId());
             liveEvent.put("bus_id", activeTrip.getBusId());
@@ -360,11 +376,32 @@ public class DriverController {
             liveEvent.put("heading", heading);
             liveEvent.put("time_ago", "just now");
             liveEvent.put("is_stale", false);
+            String devStatus = updatedTrip != null && updatedTrip.getRouteDeviationStatus() != null
+                    ? updatedTrip.getRouteDeviationStatus() : "ON_ROUTE";
+            Integer nextReqStopId = updatedTrip != null ? updatedTrip.getNextRequiredStopId() : null;
+            String nextReqStopName = null;
+            if (nextReqStopId != null) {
+                try {
+                    BusStop ns = routeDao.findStopById(nextReqStopId);
+                    if (ns != null) nextReqStopName = ns.getStopName();
+                } catch (Exception ignored) {}
+            }
+            liveEvent.put("route_version", updatedTrip != null ? updatedTrip.getRouteVersion() : 1);
+            liveEvent.put("route_deviation_status", devStatus);
+            liveEvent.put("is_rerouted", "REROUTED".equalsIgnoreCase(devStatus));
+            liveEvent.put("routing_unavailable", "ROUTING_UNAVAILABLE".equalsIgnoreCase(devStatus));
+            liveEvent.put("next_required_stop_id", nextReqStopId);
+            liveEvent.put("next_stop_id", nextReqStopId);
+            liveEvent.put("next_stop_name", nextReqStopName);
+            liveEvent.put("reroute_reason", updatedTrip != null ? updatedTrip.getRerouteReason() : null);
             liveEvent.put("timestamp", java.time.Instant.now().toString());
             liveLocationStreamService.broadcastLocation(liveEvent);
 
             resp.put("success", true);
             resp.put("message", "Location broadcast recorded.");
+            resp.put("route_version", liveEvent.get("route_version"));
+            resp.put("route_deviation_status", liveEvent.get("route_deviation_status"));
+            resp.put("reroute_reason", liveEvent.get("reroute_reason"));
             resp.put("timestamp", liveEvent.get("timestamp"));
             return ResponseEntity.ok(resp);
         } catch (Exception e) {

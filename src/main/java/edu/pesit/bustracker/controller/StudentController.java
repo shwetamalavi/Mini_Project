@@ -10,6 +10,7 @@ import edu.pesit.bustracker.model.StudentRegistration;
 import edu.pesit.bustracker.service.AdminAuthService;
 import edu.pesit.bustracker.service.CollegeStudentService;
 import edu.pesit.bustracker.service.FeePaymentService;
+import edu.pesit.bustracker.service.GoogleMapsService;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -36,18 +37,21 @@ public class StudentController {
     private final CollegeStudentService collegeStudentService;
     private final FeePaymentService feePaymentService;
     private final AdminAuthService adminAuthService;
+    private final GoogleMapsService googleMapsService;
 
     public StudentController(BusDao busDao, RouteDao routeDao,
                              CollegeStudentDao collegeStudentDao,
                              CollegeStudentService collegeStudentService,
                              FeePaymentService feePaymentService,
-                             AdminAuthService adminAuthService) {
+                             AdminAuthService adminAuthService,
+                             GoogleMapsService googleMapsService) {
         this.busDao = busDao;
         this.routeDao = routeDao;
         this.collegeStudentDao = collegeStudentDao;
         this.collegeStudentService = collegeStudentService;
         this.feePaymentService = feePaymentService;
         this.adminAuthService = adminAuthService;
+        this.googleMapsService = googleMapsService;
     }
 
     private boolean hasStudentOrActiveAdminAccess(HttpSession session) {
@@ -89,6 +93,8 @@ public class StudentController {
         model.addAttribute("student_registration", studentRegistration);
         model.addAttribute("fee_payments", feePaymentService.getPaymentsForStudent(userId));
         model.addAttribute("student_name", session.getAttribute("full_name"));
+        model.addAttribute("google_maps_api_key", googleMapsService.getApiKey());
+        model.addAttribute("google_maps_configured", googleMapsService.isGoogleApiConfigured());
         model.addAttribute("app_title", "TRANSITX-Real-Time bus Tracking and ETA System");
         model.addAttribute("college_name", "PES Institute of Technology (PESIT)");
 

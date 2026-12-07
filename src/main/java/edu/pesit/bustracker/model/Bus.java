@@ -23,6 +23,12 @@ public class Bus {
     private String activeDriverName;
     private String activeDriverPhone;
 
+    // Live GPS freshness transient fields (computed per active trip)
+    private Boolean hasLiveGps = false;
+    private Boolean gpsStale = true;
+    private Long lastGpsTimestampMs;
+    private Long gpsAgeSeconds;
+
     public Bus() {}
 
     public Integer getId() { return id; }
@@ -69,4 +75,16 @@ public class Bus {
 
     public String getActiveDriverPhone() { return activeDriverPhone; }
     public void setActiveDriverPhone(String activeDriverPhone) { this.activeDriverPhone = activeDriverPhone; }
+
+    public Boolean getHasLiveGps() { return hasLiveGps; }
+    public void setHasLiveGps(Boolean hasLiveGps) { this.hasLiveGps = hasLiveGps; }
+
+    public Boolean getGpsStale() { return gpsStale; }
+    public void setGpsStale(Boolean gpsStale) { this.gpsStale = gpsStale; }
+
+    public Long getLastGpsTimestampMs() { return lastGpsTimestampMs; }
+    public void setLastGpsTimestampMs(Long lastGpsTimestampMs) { this.lastGpsTimestampMs = lastGpsTimestampMs; }
+
+    public Long getGpsAgeSeconds() { return gpsAgeSeconds; }
+    public void setGpsAgeSeconds(Long gpsAgeSeconds) { this.gpsAgeSeconds = gpsAgeSeconds; }
 }

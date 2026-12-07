@@ -12,6 +12,15 @@ public class Trip {
     private String status; // active, completed, cancelled
     private String notes;
     private String broadcasterSessionId;
+    private String activeRouteGeometry;
+    private Integer routeVersion = 1;
+    private String routeDeviationStatus = "ON_ROUTE";
+    private Integer consecutiveOffRoute = 0;
+    private Integer consecutiveOnRoute = 0;
+    private Integer nextRequiredStopId;
+    private LocalDateTime lastGpsUpdate;
+    private LocalDateTime reroutedAt;
+    private String rerouteReason;
 
     // Joined descriptive fields
     private String busNumber;
@@ -50,6 +59,33 @@ public class Trip {
 
     public String getBroadcasterSessionId() { return broadcasterSessionId; }
     public void setBroadcasterSessionId(String broadcasterSessionId) { this.broadcasterSessionId = broadcasterSessionId; }
+
+    public String getActiveRouteGeometry() { return activeRouteGeometry; }
+    public void setActiveRouteGeometry(String activeRouteGeometry) { this.activeRouteGeometry = activeRouteGeometry; }
+
+    public Integer getRouteVersion() { return routeVersion != null ? routeVersion : 1; }
+    public void setRouteVersion(Integer routeVersion) { this.routeVersion = routeVersion; }
+
+    public String getRouteDeviationStatus() { return routeDeviationStatus != null ? routeDeviationStatus : "ON_ROUTE"; }
+    public void setRouteDeviationStatus(String routeDeviationStatus) { this.routeDeviationStatus = routeDeviationStatus; }
+
+    public Integer getConsecutiveOffRoute() { return consecutiveOffRoute != null ? consecutiveOffRoute : 0; }
+    public void setConsecutiveOffRoute(Integer consecutiveOffRoute) { this.consecutiveOffRoute = consecutiveOffRoute; }
+
+    public Integer getConsecutiveOnRoute() { return consecutiveOnRoute != null ? consecutiveOnRoute : 0; }
+    public void setConsecutiveOnRoute(Integer consecutiveOnRoute) { this.consecutiveOnRoute = consecutiveOnRoute; }
+
+    public Integer getNextRequiredStopId() { return nextRequiredStopId; }
+    public void setNextRequiredStopId(Integer nextRequiredStopId) { this.nextRequiredStopId = nextRequiredStopId; }
+
+    public LocalDateTime getLastGpsUpdate() { return lastGpsUpdate; }
+    public void setLastGpsUpdate(LocalDateTime lastGpsUpdate) { this.lastGpsUpdate = lastGpsUpdate; }
+
+    public LocalDateTime getReroutedAt() { return reroutedAt; }
+    public void setReroutedAt(LocalDateTime reroutedAt) { this.reroutedAt = reroutedAt; }
+
+    public String getRerouteReason() { return rerouteReason; }
+    public void setRerouteReason(String rerouteReason) { this.rerouteReason = rerouteReason; }
 
     public String getBusNumber() { return busNumber; }
     public void setBusNumber(String busNumber) { this.busNumber = busNumber; }

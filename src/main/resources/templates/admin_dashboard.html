@@ -571,11 +571,33 @@
                                         <div th:id="'liveTripGps_' + ${trip.busId}" class="small font-mono text-muted">Waiting for driver GPS...</div>
                                     </td>
                                     <td><span class="font-mono" th:text="${trip.startTime}">Time</span></td>
-                                    <td><span class="badge badge-success pulse-badge">Active On-Trip</span></td>
                                     <td>
-                                        <form method="POST" th:action="@{'/admin/trip/end/' + ${trip.id}}" onsubmit="return confirm('Force terminate this trip? Bus will be marked completed.')">
+                                        <span class="badge badge-success pulse-badge">Active On-Trip</span>
+                                        <div style="margin-top:4px;" th:if="${trip.routeDeviationStatus == 'REROUTED'}">
+                                            <span class="badge badge-warning" th:text="'Rerouted v' + ${trip.routeVersion}">Rerouted</span>
+                                            <div class="small text-muted" th:text="${trip.rerouteReason}"></div>
+                                        </div>
+                                        <div style="margin-top:4px;" th:if="${trip.routeDeviationStatus == 'ROUTING_UNAVAILABLE'}">
+                                            <span class="badge badge-danger">Routing Unavailable</span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <form method="POST" th:action="@{'/admin/trip/end/' + ${trip.id}}" onsubmit="return confirm('Force terminate this trip? Bus will be marked completed.')" style="margin-bottom: 6px;">
                                             <button type="submit" class="btn btn-sm btn-outline-danger">
                                                 <i class="fa-solid fa-power-off"></i> Force End
+                                            </button>
+                                        </form>
+                                        <form th:if="${active_trip_stops_map != null and active_trip_stops_map[trip.id] != null and !#lists.isEmpty(active_trip_stops_map[trip.id])}"
+                                              method="POST" th:action="@{'/admin/trip/' + ${trip.id} + '/next-stop'}"
+                                              style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
+                                            <select name="stop_id" class="form-select form-select-sm" style="max-width: 170px; font-size: 0.78rem;" title="Manage Next Required Stop">
+                                                <option th:each="st : ${active_trip_stops_map[trip.id]}"
+                                                        th:value="${st.id}"
+                                                        th:selected="${trip.nextRequiredStopId != null and trip.nextRequiredStopId == st.id}"
+                                                        th:text="${st.stopOrder + '. ' + st.stopName}">Stop</option>
+                                            </select>
+                                            <button type="submit" class="btn btn-sm btn-outline-primary" style="font-size: 0.75rem;">
+                                                Set Stop
                                             </button>
                                         </form>
                                     </td>

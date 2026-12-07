@@ -120,6 +120,15 @@ public class AdminController {
         model.addAttribute("drivers", drivers);
         model.addAttribute("routes", routes);
         model.addAttribute("active_trips", activeTrips);
+        Map<Integer, List<BusStop>> activeTripStopsMap = new HashMap<>();
+        Map<Integer, List<BusStop>> stopsByRouteId = new HashMap<>();
+        for (Route r : routes) {
+            stopsByRouteId.put(r.getId(), r.getStops() != null ? r.getStops() : List.of());
+        }
+        for (Trip t : activeTrips) {
+            activeTripStopsMap.put(t.getId(), stopsByRouteId.getOrDefault(t.getRouteId(), List.of()));
+        }
+        model.addAttribute("active_trip_stops_map", activeTripStopsMap);
         model.addAttribute("trip_history", tripHistory);
         model.addAttribute("all_trips", allTrips);
         model.addAttribute("students", students);
@@ -927,6 +936,26 @@ public class AdminController {
             redirectAttributes.addFlashAttribute("error", String.valueOf(res.get("error")));
         }
         return "redirect:/admin/dashboard?tab=admin-management";
+    }
+
+    @PostMapping("/trip/{tripId}/next-stop")
+    public String adminOverrideTripNextStop(@PathVariable("tripId") int tripId,
+                                            @RequestParam("stop_id") int stopId,
+                                            HttpSession session,
+                                            RedirectAttributes redirectAttributes) {
+        if (!isAdmin(session)) return "redirect:/login?role=admin";
+        Trip trip = tripDao.findById(tripId);
+        BusStop stop = routeDao.findStopById(stopId);
+        if (trip == null || stop == null || !"active".equalsIgnoreCase(trip.getStatus())) {
+            redirectAttributes.addFlashAttribute("error", "Active trip or stop not found.");
+            return "redirect:/admin/dashboard";
+        }
+        tripDao.adminOverrideNextStop(tripId, stopId);
+        tripDao.recordRouteChange(tripId, trip.getRouteVersion(), "ADMIN_STOP_UPDATED",
+                "Admin set next required stop to " + stop.getStopName(), null, null, stopId, null);
+        redirectAttributes.addFlashAttribute("success",
+                "Updated active trip #" + tripId + " next required stop to " + stop.getStopName() + ".");
+        return "redirect:/admin/dashboard?tab=overview";
     }
 
     @GetMapping("/management/list")

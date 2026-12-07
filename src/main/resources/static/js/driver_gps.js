@@ -11,6 +11,8 @@ let lastSentTime = 0;
 let lastSentAccuracy = null;
 let hasReceivedFix = false;
 const SEND_INTERVAL_MS = 3000;
+let pendingGpsQueue = [];
+let isFlushingQueue = false;
 
 let mirrorPollTimer = null;
 let mirrorUnsubscribe = null;
@@ -506,6 +508,11 @@ async function sendLocationToBackend(lat, lon, accuracy, speed, heading, clientT
 
         if (response.ok && data.success) {
             pointsSentCount++;
+            const errBox = document.getElementById('driverGpsError');
+            if (errBox && errBox.dataset.networkError === 'true') {
+                errBox.style.display = 'none';
+                errBox.dataset.networkError = 'false';
+            }
             const suffix = typeof t === 'function' ? t('points_sent_suffix') : 'Points Sent';
             const cntEl = document.getElementById('dispPointsCount');
             if (cntEl) cntEl.innerText = `${pointsSentCount} ${suffix}`;
@@ -517,9 +524,16 @@ async function sendLocationToBackend(lat, lon, accuracy, speed, heading, clientT
                 logEl.removeAttribute('data-i18n');
                 const cached = window.LocationLabelResolver ? window.LocationLabelResolver.getCached(lat, lon) : null;
                 const placeTag = (cached && cached.short_name) ? `${cached.short_name} — ` : '';
-                logEl.innerText = `[${now}] Actual GPS Sent: ${placeTag}${lat.toFixed(6)}, ${lon.toFixed(6)} (±${accuracy ?? '--'}m, ${speed} km/h)`;
+                const routeTag = (data.route_deviation_status && data.route_deviation_status !== 'ON_ROUTE')
+                    ? ` [${data.route_deviation_status} v${data.route_version || 1}]`
+                    : '';
+                logEl.innerText = `[${now}] Actual GPS Sent: ${placeTag}${lat.toFixed(6)}, ${lon.toFixed(6)} (±${accuracy ?? '--'}m, ${speed} km/h)${routeTag}`;
+            }
+            if (pendingGpsQueue.length > 0 && !isFlushingQueue) {
+                flushPendingGpsQueue();
             }
         } else if (response.status === 409 && data && data.trip_ended) {
+            pendingGpsQueue = [];
             window.ACTIVE_TRIP = null;
             const badge = document.getElementById('gpsConnectionStatus');
             if (badge) {
@@ -536,6 +550,7 @@ async function sendLocationToBackend(lat, lon, accuracy, speed, heading, clientT
             return;
         } else {
             if (response.status === 401 || response.status === 403) {
+                pendingGpsQueue = [];
                 window.ACTIVE_TRIP = null;
             }
             displayGpsError(data.error || 'Server rejected telemetry update.');
@@ -543,11 +558,11 @@ async function sendLocationToBackend(lat, lon, accuracy, speed, heading, clientT
         }
     } catch (err) {
         console.error('[Network broadcast error]:', err);
-        const logEl = document.getElementById('gpsStatusMessage');
-        if (logEl) {
-            logEl.removeAttribute('data-i18n');
-            logEl.innerText = `[Network Error]: Failed to reach tracking server.`;
-        }
+        if (pendingGpsQueue.length >= 5) pendingGpsQueue.shift();
+        pendingGpsQueue.push(payload);
+        const errBox = document.getElementById('driverGpsError');
+        if (errBox) errBox.dataset.networkError = 'true';
+        displayGpsError('Internet connection interrupted — buffering GPS fixes and retrying automatically when back online.', true);
     }
 
     if (window.FirebaseGpsSync && window.ACTIVE_TRIP) {
@@ -557,6 +572,28 @@ async function sendLocationToBackend(lat, lon, accuracy, speed, heading, clientT
         } else if (!fbRes.unconfigured) {
             updateFirebaseSyncIndicator(`Firebase Sync Error: ${fbRes.error}`, false);
         }
+    }
+}
+
+async function flushPendingGpsQueue() {
+    if (isFlushingQueue || pendingGpsQueue.length === 0 || !window.ACTIVE_TRIP) return;
+    isFlushingQueue = true;
+    try {
+        while (pendingGpsQueue.length > 0 && window.ACTIVE_TRIP) {
+            const nextFix = pendingGpsQueue[0];
+            const resp = await fetch('/driver/update-location', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(nextFix)
+            });
+            if (!resp.ok) break;
+            pendingGpsQueue.shift();
+            pointsSentCount++;
+        }
+    } catch (e) {
+        // Retry on next fix when connection restores
+    } finally {
+        isFlushingQueue = false;
     }
 }
 

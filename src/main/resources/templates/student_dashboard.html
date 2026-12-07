@@ -1240,6 +1240,83 @@
                             <strong>Notice:</strong> <span id="staleAlertText">GPS location is older than expected. Driver's device may be experiencing network or GPS signal latency. Showing last known coordinates.</span>
                         </div>
                     </div>
+
+                    <!-- ========================================================= -->
+                    <!-- INTERACTIVE GOOGLE MAPS-LIKE LIVE TRACKING & NAVIGATION  -->
+                    <!-- ========================================================= -->
+                    <div class="info-card mt-3" id="googleMapsNavigationCard" style="border: 1.5px solid #cbd5e1; border-radius: 12px; overflow: visible;">
+                        <div class="card-header-styled" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <div class="header-icon" style="background:#dbeafe; color:#1d4ed8;"><i class="fa-solid fa-map-location-dot"></i></div>
+                                <div>
+                                    <h3 style="margin:0; font-size:1rem;">Live Navigation &amp; Any Destination</h3>
+                                    <div style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:#475569; margin-top:2px;">
+                                        <span id="studentGpsDot" style="width:8px; height:8px; border-radius:50%; background:#d97706; display:inline-block;"></span>
+                                        <span id="studentGpsStatusText">Requesting your GPS location...</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                <span id="mapEngineModeBadge" class="badge badge-primary" style="font-size:0.72rem;">Live Map</span>
+                                <button type="button" id="btnLocateStudent" class="btn btn-sm btn-outline-primary" onclick="window.StudentMapEngine && window.StudentMapEngine.centerOnStudent()" title="Center map on your current GPS location">
+                                    <i class="fa-solid fa-location-crosshairs"></i> My Location
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.StudentMapEngine && window.StudentMapEngine.centerOnBus()" title="Center map on live moving bus">
+                                    <i class="fa-solid fa-bus"></i> Bus
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.StudentMapEngine && window.StudentMapEngine.fitAllNavBounds()" title="Fit Student, Bus &amp; Destination">
+                                    <i class="fa-solid fa-expand"></i> Fit All
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="card-body" style="padding: 0.9rem;">
+                            <!-- Searchable Destination Input with Autocomplete (Any Place) -->
+                            <div style="position: relative; margin-bottom: 0.75rem;">
+                                <label for="customDestinationInput" class="small-label" style="display:block; margin-bottom:4px; font-weight:600; color:#1e293b;">
+                                    <i class="fa-solid fa-magnifying-glass-location text-primary"></i> Search Any Destination (Place, Landmark, Area, or Tap Map)
+                                </label>
+                                <div style="display:flex; gap:6px; align-items:center;">
+                                    <input type="text" id="customDestinationInput" class="form-control" autocomplete="off"
+                                           placeholder="Type any destination (e.g., City Centre Mall, Gopi Circle, Railway Station...)"
+                                           style="border:1.5px solid #93c5fd; border-radius:8px; font-size:0.9rem;">
+                                    <button type="button" id="btnClearCustomDest" class="btn btn-sm btn-outline-danger" style="display:none; white-space:nowrap;"
+                                            onclick="window.StudentMapEngine && window.StudentMapEngine.clearCustomDestination()">
+                                        <i class="fa-solid fa-xmark"></i> Clear
+                                    </button>
+                                </div>
+                                <div id="destinationSuggestionsList"
+                                     style="display:none; position:absolute; left:0; right:0; top:100%; z-index:1200; background:#fff; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 8px 24px rgba(15,23,42,0.14); max-height:240px; overflow-y:auto;"></div>
+                            </div>
+
+                            <!-- Embedded Live Interactive Map Canvas -->
+                            <div id="studentInteractiveMap" style="width:100%; height:390px; border-radius:10px; border:1px solid #cbd5e1; background:#e2e8f0; position:relative; z-index:1;"></div>
+
+                            <!-- Dynamic Road Distance, ETA & Remaining Travel Time Metrics -->
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:8px; margin-top:0.75rem;">
+                                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
+                                    <div style="font-size:0.72rem; color:#64748b; text-transform:uppercase;">Destination</div>
+                                    <div id="navDestName" style="font-size:0.86rem; font-weight:700; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Choose any destination above</div>
+                                </div>
+                                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
+                                    <div style="font-size:0.72rem; color:#64748b; text-transform:uppercase;">Road Distance</div>
+                                    <div id="navDistKm" style="font-size:0.92rem; font-weight:700; color:#1d4ed8;">--</div>
+                                </div>
+                                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
+                                    <div style="font-size:0.72rem; color:#64748b; text-transform:uppercase;">Live ETA</div>
+                                    <div id="navEtaTime" style="font-size:0.92rem; font-weight:700; color:#15803d;">--</div>
+                                </div>
+                                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
+                                    <div style="font-size:0.72rem; color:#64748b; text-transform:uppercase;">Remaining Travel Time</div>
+                                    <div id="navRemainingTime" style="font-size:0.84rem; font-weight:600; color:#334155;">--</div>
+                                </div>
+                                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
+                                    <div style="font-size:0.72rem; color:#64748b; text-transform:uppercase;">Routing Engine</div>
+                                    <div id="navEngineBadge" style="font-size:0.82rem; font-weight:600; color:#475569;">--</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Right Column: Bus Details, ETA Calculator, and Sequential Stops -->
@@ -2162,10 +2239,17 @@
     <!-- Firebase Realtime Database SDK & Shared GPS Sync Layer -->
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-    <script src="/js/location_label.js?v=61"></script>
-    <script src="/js/firebase_gps_sync.js?v=61"></script>
+    <script src="/js/location_label.js?v=69"></script>
+    <script src="/js/firebase_gps_sync.js?v=69"></script>
+
+    <!-- Google Maps JavaScript API (loaded natively when app.google.maps.api-key is configured) -->
+    <script th:if="${google_maps_api_key != null and !#strings.isEmpty(google_maps_api_key)}"
+            th:src="'https://maps.googleapis.com/maps/api/js?key=' + ${google_maps_api_key} + '&libraries=places,geometry'"></script>
+
+    <!-- Embedded Google Maps-like Student Live Navigation Engine -->
+    <script src="/js/student_google_maps.js?v=69"></script>
 
     <!-- Student Dashboard Map & Tracking Logic with Cache-Busting Version Query -->
-    <script src="/js/student_map.js?v=66"></script>
+    <script src="/js/student_map.js?v=71"></script>
 </body>
 </html>

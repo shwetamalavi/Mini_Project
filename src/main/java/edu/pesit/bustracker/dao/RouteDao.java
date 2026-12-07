@@ -73,6 +73,9 @@ public class RouteDao {
             String cat = rs.getString("category");
             if (cat != null) r.setCategory(cat);
         } catch (Exception ignored) {}
+        try {
+            r.setOriginalRouteGeometry(rs.getString("original_route_geometry"));
+        } catch (Exception ignored) {}
         if (rs.getTimestamp("created_at") != null) {
             r.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
         }
@@ -134,6 +137,12 @@ public class RouteDao {
         } catch (EmptyResultDataAccessException e) {
             return null;
         }
+    }
+
+    public void updateOriginalRouteGeometry(int routeId, String geometryJson) {
+        try {
+            jdbcTemplate.update("UPDATE routes SET original_route_geometry = ? WHERE id = ?", geometryJson, routeId);
+        } catch (Exception ignored) {}
     }
 
     public void createRoute(String routeName, String source, String destination, String description, BigDecimal distanceKm) {
@@ -526,15 +535,24 @@ public class RouteDao {
             String sql = "INSERT INTO bus_stops (route_id, stop_name, latitude, longitude, stop_order) VALUES (?, ?, ?, ?, ?)";
             jdbcTemplate.update(sql, routeId, cleanName, lat, lon, stopOrder);
         }
+        updateOriginalRouteGeometry(routeId, null);
     }
 
     public void updateStop(int stopId, String stopName, BigDecimal lat, BigDecimal lon, Integer stopOrder) {
+        BusStop existing = findStopById(stopId);
         String sql = "UPDATE bus_stops SET stop_name = ?, latitude = ?, longitude = ?, stop_order = ? WHERE id = ?";
         jdbcTemplate.update(sql, stopName, lat, lon, stopOrder, stopId);
+        if (existing != null && existing.getRouteId() != null) {
+            updateOriginalRouteGeometry(existing.getRouteId(), null);
+        }
     }
 
     public void deleteStop(int stopId) {
+        BusStop existing = findStopById(stopId);
         jdbcTemplate.update("DELETE FROM bus_stops WHERE id = ?", stopId);
+        if (existing != null && existing.getRouteId() != null) {
+            updateOriginalRouteGeometry(existing.getRouteId(), null);
+        }
     }
 
     public int countRoutes() {

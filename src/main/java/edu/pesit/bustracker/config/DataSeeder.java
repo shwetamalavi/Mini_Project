@@ -815,6 +815,40 @@ public class DataSeeder implements CommandLineRunner {
                 System.out.println("[Seeder] Note on admins authorization schema: " + e.getMessage());
             }
 
+            // 16. Dynamic Bus Tracking & Automatic Rerouting minimal schema updates
+            try {
+                ensureColumnExists("routes", "original_route_geometry", "MEDIUMTEXT NULL");
+                ensureColumnExists("trips", "active_route_geometry", "MEDIUMTEXT NULL");
+                ensureColumnExists("trips", "route_version", "INT NOT NULL DEFAULT 1");
+                ensureColumnExists("trips", "route_deviation_status", "VARCHAR(30) NOT NULL DEFAULT 'ON_ROUTE'");
+                ensureColumnExists("trips", "consecutive_off_route", "INT NOT NULL DEFAULT 0");
+                ensureColumnExists("trips", "consecutive_on_route", "INT NOT NULL DEFAULT 0");
+                ensureColumnExists("trips", "next_required_stop_id", "INT NULL");
+                ensureColumnExists("trips", "last_gps_update", "TIMESTAMP NULL");
+                ensureColumnExists("trips", "rerouted_at", "TIMESTAMP NULL");
+                ensureColumnExists("trips", "reroute_reason", "VARCHAR(255) NULL");
+
+                jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS trip_route_changes (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        trip_id INT NOT NULL,
+                        route_version INT NOT NULL DEFAULT 1,
+                        event_type VARCHAR(40) NOT NULL,
+                        reason VARCHAR(255) NULL,
+                        bus_lat DECIMAL(10, 8) NULL,
+                        bus_lon DECIMAL(11, 8) NULL,
+                        next_stop_id INT NULL,
+                        road_distance_km DECIMAL(8, 2) NULL,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        CONSTRAINT fk_rc_trip FOREIGN KEY (trip_id)
+                            REFERENCES trips(id) ON DELETE CASCADE,
+                        INDEX idx_rc_trip_time (trip_id, created_at)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+            } catch (Exception e) {
+                System.out.println("[Seeder] Note on dynamic rerouting schema: " + e.getMessage());
+            }
+
             System.out.println("[Seeder] School & PU Bus module schema and initial data ready!");
         } catch (Exception e) {
             System.err.println("[Seeder School/PU Notice]: " + e.getMessage());

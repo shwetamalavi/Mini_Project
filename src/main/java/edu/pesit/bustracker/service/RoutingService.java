@@ -1,6 +1,7 @@
 package edu.pesit.bustracker.service;
 
 import edu.pesit.bustracker.model.BusStop;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -10,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,6 +24,20 @@ public class RoutingService {
 
     private static final Pattern DIST_PATTERN = Pattern.compile("\"distance\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)");
     private static final Pattern DUR_PATTERN = Pattern.compile("\"duration\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern COORD_PAIR_PATTERN = Pattern.compile("\\[\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*,\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*\\]");
+
+    private String osrmBaseUrl = "https://router.project-osrm.org";
+
+    @Value("${app.osrm.base-url:https://router.project-osrm.org}")
+    public void setOsrmBaseUrl(String osrmBaseUrl) {
+        if (osrmBaseUrl != null && !osrmBaseUrl.isBlank()) {
+            this.osrmBaseUrl = osrmBaseUrl.replaceAll("/+$", "");
+        }
+    }
+
+    public String getOsrmBaseUrl() {
+        return osrmBaseUrl;
+    }
 
     private final HaversineService haversineService;
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -80,8 +96,8 @@ public class RoutingService {
 
         try {
             String url = String.format(Locale.US,
-                    "https://router.project-osrm.org/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=false",
-                    busLon, busLat, stopLon, stopLat);
+                    "%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=false",
+                    osrmBaseUrl, busLon, busLat, stopLon, stopLat);
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(Duration.ofMillis(4500))
@@ -316,6 +332,200 @@ public class RoutingService {
             }
         }
         return round2(total);
+    }
+
+    public static class RoadPathResult {
+        public final boolean success;
+        public final List<double[]> coordinatesLatLon;
+        public final String geometryJson;
+        public final double totalDistanceKm;
+        public final double totalDurationMinutes;
+        public final double firstLegDistanceKm;
+        public final double firstLegDurationMinutes;
+        public final String source;
+
+        public RoadPathResult(boolean success, List<double[]> coordinatesLatLon, String geometryJson,
+                              double totalDistanceKm, double totalDurationMinutes,
+                              double firstLegDistanceKm, double firstLegDurationMinutes, String source) {
+            this.success = success;
+            this.coordinatesLatLon = coordinatesLatLon;
+            this.geometryJson = geometryJson;
+            this.totalDistanceKm = totalDistanceKm;
+            this.totalDurationMinutes = totalDurationMinutes;
+            this.firstLegDistanceKm = firstLegDistanceKm;
+            this.firstLegDurationMinutes = firstLegDurationMinutes;
+            this.source = source;
+        }
+    }
+
+    public double computeDeviationCorridorKm(Double accuracyMeters) {
+        double acc = (accuracyMeters != null && accuracyMeters > 0) ? accuracyMeters : 30.0;
+        return round2(Math.max(0.25, Math.min(0.85, 0.25 + (acc / 1000.0) * 1.5)));
+    }
+
+    public double calculateMinDistanceToGeometryKm(double busLat, double busLon, String geometryJson, List<BusStop> fallbackStops) {
+        List<double[]> pts = parseLatLonGeometryJson(geometryJson);
+        if (pts.size() >= 2) {
+            double minDistKm = Double.MAX_VALUE;
+            for (int i = 0; i < pts.size() - 1; i++) {
+                double[] p1 = pts.get(i);
+                double[] p2 = pts.get(i + 1);
+                double d = pointToSegmentDistanceKm(busLat, busLon, p1[0], p1[1], p2[0], p2[1]);
+                if (d < minDistKm) {
+                    minDistKm = d;
+                }
+            }
+            if (minDistKm != Double.MAX_VALUE) {
+                return round2(minDistKm);
+            }
+        }
+        return calculateMinRouteDistanceKm(busLat, busLon, fallbackStops);
+    }
+
+    private double pointToSegmentDistanceKm(double busLat, double busLon, double lat1, double lon1, double lat2, double lon2) {
+        double dLat = lat2 - lat1;
+        double dLon = lon2 - lon1;
+        double lenSq = dLat * dLat + dLon * dLon;
+        double t = lenSq > 0 ? ((busLat - lat1) * dLat + (busLon - lon1) * dLon) / lenSq : 0.0;
+        double tClamped = Math.max(0.0, Math.min(1.0, t));
+        double projLat = lat1 + tClamped * dLat;
+        double projLon = lon1 + tClamped * dLon;
+        return haversineService.calculateDistance(busLat, busLon, projLat, projLon);
+    }
+
+    /**
+     * Queries OSRM for a full driving road polyline connecting ordered waypoints ([lat, lon] pairs).
+     * Never throws; returns RoadPathResult(success=false) cleanly when OSRM fails or is unreachable.
+     */
+    public RoadPathResult fetchRoadRouteGeometry(List<double[]> waypointsLatLon) {
+        if (waypointsLatLon == null || waypointsLatLon.size() < 2) {
+            return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "insufficient_waypoints");
+        }
+
+        StringBuilder coordStr = new StringBuilder();
+        for (double[] wp : waypointsLatLon) {
+            if (wp == null || wp.length < 2 || !Double.isFinite(wp[0]) || !Double.isFinite(wp[1])) continue;
+            if (!coordStr.isEmpty()) coordStr.append(';');
+            // OSRM expects longitude,latitude order
+            coordStr.append(String.format(Locale.US, "%.6f,%.6f", wp[1], wp[0]));
+        }
+        if (coordStr.isEmpty() || !coordStr.toString().contains(";")) {
+            return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "invalid_waypoints");
+        }
+
+        try {
+            String url = String.format(Locale.US,
+                    "%s/route/v1/driving/%s?overview=full&geometries=geojson",
+                    osrmBaseUrl, coordStr);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofMillis(5000))
+                    .header("User-Agent", "TRANSITX-BusTracker/1.0")
+                    .GET()
+                    .build();
+
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200 || resp.body() == null || !resp.body().contains("\"routes\"")) {
+                return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "osrm_http_error");
+            }
+
+            String body = resp.body();
+            int geomIdx = body.indexOf("\"geometry\"");
+            int coordsKeyIdx = geomIdx >= 0 ? body.indexOf("\"coordinates\"", geomIdx) : -1;
+            if (coordsKeyIdx < 0) {
+                return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "osrm_no_geometry");
+            }
+
+            int arrStart = body.indexOf("[[", coordsKeyIdx);
+            int arrEnd = arrStart >= 0 ? body.indexOf("]]", arrStart) : -1;
+            if (arrStart < 0 || arrEnd < 0) {
+                return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "osrm_bad_geometry");
+            }
+
+            String coordsSlice = body.substring(arrStart, arrEnd + 2);
+            Matcher cm = COORD_PAIR_PATTERN.matcher(coordsSlice);
+            List<double[]> latLonPts = new ArrayList<>();
+            while (cm.find()) {
+                double lon = Double.parseDouble(cm.group(1));
+                double lat = Double.parseDouble(cm.group(2));
+                latLonPts.add(new double[]{lat, lon});
+            }
+            if (latLonPts.size() < 2) {
+                return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "osrm_empty_coords");
+            }
+
+            // Parse first leg distance/duration and route total distance/duration
+            double totalDistKm = 0.0;
+            double totalDurMins = 0.0;
+            double firstLegDistKm = 0.0;
+            double firstLegDurMins = 0.0;
+
+            int legsIdx = body.indexOf("\"legs\"");
+            if (legsIdx >= 0) {
+                String legsSlice = body.substring(legsIdx);
+                Matcher ld = DIST_PATTERN.matcher(legsSlice);
+                Matcher lt = DUR_PATTERN.matcher(legsSlice);
+                if (ld.find()) firstLegDistKm = round2(Double.parseDouble(ld.group(1)) / 1000.0);
+                if (lt.find()) firstLegDurMins = Math.max(1.0, round2(Double.parseDouble(lt.group(1)) / 60.0));
+            }
+
+            int routeSliceStart = Math.max(0, body.indexOf("\"routes\""));
+            String routeSlice = body.substring(routeSliceStart);
+            // Total distance & duration appear at end of route object after geometry or legs
+            int weightIdx = routeSlice.indexOf("\"weight_name\"");
+            String routeTail = weightIdx >= 0 ? routeSlice.substring(weightIdx) : routeSlice;
+            Matcher rd = DIST_PATTERN.matcher(routeTail);
+            Matcher rt = DUR_PATTERN.matcher(routeTail);
+            if (rd.find()) totalDistKm = round2(Double.parseDouble(rd.group(1)) / 1000.0);
+            if (rt.find()) totalDurMins = Math.max(1.0, round2(Double.parseDouble(rt.group(1)) / 60.0));
+            if (totalDistKm <= 0.0) totalDistKm = firstLegDistKm;
+            if (totalDurMins <= 0.0) totalDurMins = firstLegDurMins;
+
+            String json = serializeLatLonGeometry(latLonPts);
+            return new RoadPathResult(true, latLonPts, json, totalDistKm, totalDurMins,
+                    firstLegDistKm > 0 ? firstLegDistKm : totalDistKm,
+                    firstLegDurMins > 0 ? firstLegDurMins : totalDurMins,
+                    "osrm_road");
+        } catch (Exception e) {
+            return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "osrm_unavailable");
+        }
+    }
+
+    public RoadPathResult fetchRoadRouteForStops(List<BusStop> stops) {
+        if (stops == null || stops.size() < 2) {
+            return new RoadPathResult(false, List.of(), null, 0.0, 0.0, 0.0, 0.0, "insufficient_stops");
+        }
+        List<double[]> wps = new ArrayList<>();
+        for (BusStop s : stops) {
+            if (s.getLatitude() != null && s.getLongitude() != null) {
+                wps.add(new double[]{s.getLatitude().doubleValue(), s.getLongitude().doubleValue()});
+            }
+        }
+        return fetchRoadRouteGeometry(wps);
+    }
+
+    public String serializeLatLonGeometry(List<double[]> latLonPts) {
+        if (latLonPts == null || latLonPts.isEmpty()) return null;
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < latLonPts.size(); i++) {
+            double[] pt = latLonPts.get(i);
+            if (i > 0) sb.append(',');
+            sb.append(String.format(Locale.US, "[%.6f,%.6f]", pt[0], pt[1]));
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    public List<double[]> parseLatLonGeometryJson(String geometryJson) {
+        List<double[]> pts = new ArrayList<>();
+        if (geometryJson == null || geometryJson.isBlank()) return pts;
+        Matcher m = COORD_PAIR_PATTERN.matcher(geometryJson);
+        while (m.find()) {
+            try {
+                pts.add(new double[]{Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2))});
+            } catch (NumberFormatException ignored) {}
+        }
+        return pts;
     }
 
     private static double round2(double v) {

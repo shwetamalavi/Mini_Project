@@ -23,6 +23,7 @@ public class Route {
     private String description;
     private BigDecimal totalDistanceKm;
     private String category = "college"; // college, school, pu
+    private String originalRouteGeometry; // JSON [[lat,lon],...] of master road path
     private LocalDateTime createdAt;
 
     private List<BusStop> stops = new ArrayList<>();
@@ -81,6 +82,10 @@ public class Route {
 
     public String getCategory() { return category; }
     public void setCategory(String category) { this.category = category; }
+
+    public String getOriginalRouteGeometry() { return originalRouteGeometry; }
+    public void setOriginalRouteGeometry(String originalRouteGeometry) { this.originalRouteGeometry = originalRouteGeometry; }
+    public String getOriginal_route_geometry() { return originalRouteGeometry; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
